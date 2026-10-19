@@ -17,7 +17,7 @@ public partial class SettingsWindow
     private bool pagesReady;
     private void InitializePages()
     {
-        foreach (var control in new FrameworkElement[] { AlignmentBox, PaperThemeBox, TextureSlider, FontPicker, LoginBox, OpenNearPointerBox, ReopenLastScratchBox, CopyOnHideBox,
+        foreach (var control in new FrameworkElement[] { AlignmentBox, PaperThemeBox, TextureSlider, FontPicker, ChineseFallbackPicker, LoginBox, OpenNearPointerBox, ReopenLastScratchBox, CopyOnHideBox,
             WordCountBox, TopmostBox, LightBox, WhitespaceBox, HistoryLimitBox, IndentBox, LanguagePicker, JoinOcrLinesBox,
             ToggleBox, NewBox, MarkdownBox, RestoreDefaultsButton, VersionText })
         {
@@ -77,7 +77,7 @@ public partial class SettingsWindow
         else if (page == "all")
         {
             void Section(string title, params FrameworkElement[] controls) { Heading(title); foreach (var control in controls) AddRow(control); }
-            Section("Appearance", PaperThemeBox, TextureSlider, FontPicker, AlignmentBox, LightBox, WordCountBox, WhitespaceBox);
+            Section("Appearance", PaperThemeBox, TextureSlider, FontPicker, ChineseFallbackPicker, AlignmentBox, LightBox, WordCountBox, WhitespaceBox);
             Section("Window & startup", LoginBox, ReopenLastScratchBox, OpenNearPointerBox, TopmostBox, CopyOnHideBox);
             Section("Keyboard shortcuts", ToggleBox, NewBox, MarkdownBox);
             Section("OCR & pasting", LanguagePicker, JoinOcrLinesBox);

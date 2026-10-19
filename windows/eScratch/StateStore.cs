@@ -17,6 +17,8 @@ public sealed class Settings
     public bool ReopenLastScratch { get; set; }
     public bool FormattedView { get; set; }
     public string ScratchFontFamily { get; set; } = "Cascadia Code, Consolas";
+    public string ChineseFallbackFontFamily { get; set; } = "";
+    public string LastLatinFontFamily { get; set; } = "Cascadia Code, Consolas";
     public double ScratchFontSize { get; set; } = 14;
     public bool AlwaysOnTop { get; set; }
     public string IndentType { get; set; } = "space";
@@ -98,6 +100,8 @@ public sealed class StateStore
         s.MarkdownShortcut = ValidShortcut(s.MarkdownShortcut, "Control+Shift+V");
         s.HistoryLimit = Math.Max(1, Math.Min(1000, s.HistoryLimit));
         if (string.IsNullOrWhiteSpace(s.ScratchFontFamily)) s.ScratchFontFamily = "Cascadia Code, Consolas";
+        s.ChineseFallbackFontFamily = s.ChineseFallbackFontFamily?.Trim() ?? "";
+        if (string.IsNullOrWhiteSpace(s.LastLatinFontFamily)) s.LastLatinFontFamily = "Cascadia Code, Consolas";
         if (double.IsNaN(s.ScratchFontSize) || double.IsInfinity(s.ScratchFontSize)) s.ScratchFontSize = 14;
         s.ScratchFontSize = Math.Max(8, Math.Min(48, s.ScratchFontSize));
         if (!new[] { 2, 4, 6, 8 }.Contains(s.IndentSize)) s.IndentSize = 2;

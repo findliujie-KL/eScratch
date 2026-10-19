@@ -22,12 +22,19 @@ public partial class SettingsWindow : UserControl
     private bool filtering;
     private bool closed;
     private ScratchFont[] fonts = Array.Empty<ScratchFont>();
+    private readonly ScratchFont automaticFallback = new(new FontFamily("Global User Interface"), "Automatic (system)");
+    private ScratchFont[] fallbackFonts = Array.Empty<ScratchFont>();
+    private bool loadingFontControls;
     private static readonly Lazy<Task<ScratchFont[]>> fontCatalog = new(() => Task.Run(() =>
         new[] { new FontFamily("Cascadia Code, Consolas") }.Concat(Fonts.SystemFontFamilies)
-            .Where(ScratchFont.IsTextFont).Select(f => new ScratchFont(f)).OrderBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase).ToArray()));
+            .Where(ScratchFont.IsTextFont).Select(f => { var font = new ScratchFont(f); _ = font.SupportsChinese; _ = font.IsLatinFont; return font; })
+            .OrderBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase).ToArray()));
     public static void PreloadFonts() { _ = fontCatalog.Value; }
     private ScratchFont? FindFont(string name) => fonts.FirstOrDefault(f =>
         string.Equals(f.Name, name, StringComparison.CurrentCultureIgnoreCase) || string.Equals(f.Source, name, StringComparison.CurrentCultureIgnoreCase));
+    private ScratchFont? FindFallback(string name) => fallbackFonts.FirstOrDefault(f =>
+        string.Equals(f.Name, name, StringComparison.CurrentCultureIgnoreCase) || string.Equals(f.Source, name, StringComparison.CurrentCultureIgnoreCase));
+    private string FallbackSource => FindFallback(ChineseFallbackPicker.Text) is ScratchFont font && font != automaticFallback ? font.Source : "";
     private readonly TransientNotice feedbackNotice;
     private readonly TransientNotice downloadNotice;
     public SettingsWindow(StateStore store, OcrService ocr, Func<string, bool> registerShortcut, Action changed)
@@ -43,7 +50,12 @@ public partial class SettingsWindow : UserControl
         fonts = new[] { new ScratchFont(new FontFamily("Cascadia Code, Consolas")), new ScratchFont(new FontFamily(s.ScratchFontFamily)) };
         FontPicker.ItemsSource = fonts;
         FontPicker.Text = FindFont(s.ScratchFontFamily)?.Name ?? "Cascadia Code, Consolas";
+        fallbackFonts = string.IsNullOrEmpty(s.ChineseFallbackFontFamily) ? new[] { automaticFallback }
+            : new[] { automaticFallback, new ScratchFont(new FontFamily(s.ChineseFallbackFontFamily)) };
+        ChineseFallbackPicker.ItemsSource = fallbackFonts;
+        ChineseFallbackPicker.Text = string.IsNullOrEmpty(s.ChineseFallbackFontFamily) ? automaticFallback.Name : fallbackFonts[1].Name;
         CommitFontPreview();
+        UpdateLatinFallbackHint();
         FontSizeBox.Text = s.ScratchFontSize.ToString(CultureInfo.CurrentCulture);
         try { LoginBox.IsChecked = LoginStartup.Enabled; } catch (Exception ex) { LoginBox.IsEnabled = false; feedbackNotice.Show("Could not read startup setting: " + ex.Message); }
         OpenNearPointerBox.IsChecked = s.OpenNearPointer; ReopenLastScratchBox.IsChecked = s.ReopenLastScratch; CopyOnHideBox.IsChecked = s.CopyOnHide; WordCountBox.IsChecked = s.ShowWordCount; TopmostBox.IsChecked = s.AlwaysOnTop; LightBox.IsChecked = s.LightTheme; WhitespaceBox.IsChecked = s.ShowWhitespace; JoinOcrLinesBox.IsChecked = s.JoinWrappedOcrLines;
@@ -61,6 +73,7 @@ public partial class SettingsWindow : UserControl
         RefreshInstalled();
         Closed += (_, _) => download?.Cancel();
         FontPicker.IsEnabled = false;
+        ChineseFallbackPicker.IsEnabled = false;
         _ = LoadFontsAsync();
         InitializePages();
     }
@@ -72,12 +85,20 @@ public partial class SettingsWindow : UserControl
             await Dispatcher.InvokeAsync(() =>
             {
                 if (closed) return;
+                loadingFontControls = true;
                 var selected = FindFont(FontPicker.Text)?.Source ?? store.State.Settings.ScratchFontFamily;
+                var selectedFallback = FallbackSource;
                 fonts = catalog;
+                fallbackFonts = new[] { automaticFallback }.Concat(fonts.Where(f => f.SupportsChinese)).ToArray();
+                ChineseFallbackPicker.ItemsSource = fallbackFonts;
+                ChineseFallbackPicker.Text = fallbackFonts.FirstOrDefault(f => f.Source == selectedFallback)?.Name ?? automaticFallback.Name;
                 FontPicker.ItemsSource = fonts;
                 FontPicker.Text = FindFont(selected)?.Name ?? "Cascadia Code, Consolas";
                 CommitFontPreview();
+                UpdateLatinFallbackHint();
                 FontPicker.IsEnabled = true;
+                ChineseFallbackPicker.IsEnabled = true;
+                loadingFontControls = false;
                 FontLoadingText.Visibility = Visibility.Collapsed;
             });
         }
@@ -88,6 +109,8 @@ public partial class SettingsWindow : UserControl
                 if (closed) return;
                 FontLoadingText.Text = "The full font list could not be loaded. Your current font is available.";
                 FontPicker.IsEnabled = true;
+                ChineseFallbackPicker.IsEnabled = true;
+                loadingFontControls = false;
             });
         }
     }
@@ -110,6 +133,7 @@ public partial class SettingsWindow : UserControl
     private void ResetFontClick(object sender, RoutedEventArgs e)
     {
         FontPicker.Text = "Cascadia Code, Consolas";
+        ChineseFallbackPicker.Text = automaticFallback.Name;
         FontSizeBox.Text = "14"; FontPicker.IsDropDownOpen = false;
         CommitFontPreview();
         SaveClick(sender, e);
@@ -117,17 +141,24 @@ public partial class SettingsWindow : UserControl
     private void FontSelectionCommitted(object? sender, EventArgs e) { CommitFontPreview(); SaveClick(this, new RoutedEventArgs()); }
     private void FontPickerLostFocus(object sender, KeyboardFocusChangedEventArgs e)
     {
-        if (!FontPicker.IsKeyboardFocusWithin && !FontPicker.IsDropDownOpen) { CommitFontPreview(); SaveClick(sender, e); }
+        if (sender is ComboBox picker && !picker.IsKeyboardFocusWithin && !picker.IsDropDownOpen) { CommitFontPreview(); SaveClick(sender, e); }
     }
     private void FontPickerKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key != Key.Enter) return;
-        FontPicker.IsDropDownOpen = false; CommitFontPreview(); SaveClick(sender, e); e.Handled = true;
+        ((ComboBox)sender).IsDropDownOpen = false; CommitFontPreview(); SaveClick(sender, e); e.Handled = true;
     }
     private void CommitFontPreview()
     {
         var font = FindFont(FontPicker.Text);
         if (font != null) FontPicker.FontFamily = new FontFamily(font.Source);
+        var fallback = FindFallback(ChineseFallbackPicker.Text);
+        if (fallback != null) ChineseFallbackPicker.FontFamily = new FontFamily(fallback.Source);
+    }
+    private void UpdateLatinFallbackHint()
+    {
+        var name = FindFont(store.State.Settings.LastLatinFontFamily)?.Name ?? store.State.Settings.LastLatinFontFamily;
+        LatinFallbackHint.Text = "English fallback: " + name + " (last Latin font). Used only for missing characters.";
     }
     private void RestoreDefaultsClick(object sender, RoutedEventArgs e)
     {
@@ -148,8 +179,9 @@ public partial class SettingsWindow : UserControl
     }
     private void SaveClick(object sender, RoutedEventArgs e)
     {
-        if (!pagesReady || closed) return;
+        if (!pagesReady || closed || loadingFontControls) return;
         if (FindFont(FontPicker.Text) == null) { feedbackNotice.Show("Choose an installed font from the list."); return; }
+        if (FindFallback(ChineseFallbackPicker.Text) == null) { feedbackNotice.Show("Choose a Chinese fallback font from the list, or Automatic (system)."); return; }
         if (!double.TryParse(FontSizeBox.Text, out var fontSize) || double.IsNaN(fontSize) || fontSize < 8 || fontSize > 48) { feedbackNotice.Show("Enter a font size between 8 and 48."); return; }
         if (!int.TryParse(HistoryLimitBox.Text, out var limit) || limit < 1 || limit > 1000) { feedbackNotice.Show("Enter a history limit between 1 and 1000."); return; }
         try
@@ -174,11 +206,15 @@ public partial class SettingsWindow : UserControl
 var s = store.State.Settings;
         s.PaperTheme = PaperThemeBox.SelectedItem as string ?? "Book paper"; s.TextureIntensity = TextureSlider.Value;
         s.ScratchAlignment = AlignmentBox.SelectedItem as string ?? "Justify";
-        s.ScratchFontFamily = FindFont(FontPicker.Text)!.Source; s.ScratchFontSize = double.Parse(FontSizeBox.Text, CultureInfo.CurrentCulture);
+        var selectedFont = FindFont(FontPicker.Text)!;
+        if (selectedFont.IsLatinFont) s.LastLatinFontFamily = selectedFont.Source;
+        else if (FindFont(s.ScratchFontFamily) is ScratchFont previousFont && previousFont.IsLatinFont) s.LastLatinFontFamily = previousFont.Source;
+        s.ScratchFontFamily = selectedFont.Source; s.ScratchFontSize = double.Parse(FontSizeBox.Text, CultureInfo.CurrentCulture);
+        s.ChineseFallbackFontFamily = FallbackSource;
         s.Shortcut = ToggleBox.Text; s.NewShortcut = NewBox.Text; s.MarkdownShortcut = MarkdownBox.Text;
         s.OpenNearPointer = OpenNearPointerBox.IsChecked == true; s.ReopenLastScratch = ReopenLastScratchBox.IsChecked == true; s.CopyOnHide = CopyOnHideBox.IsChecked == true; s.ShowWordCount = WordCountBox.IsChecked == true; s.AlwaysOnTop = TopmostBox.IsChecked == true; s.LightTheme = LightBox.IsChecked == true; s.ShowWhitespace = WhitespaceBox.IsChecked == true; s.JoinWrappedOcrLines = JoinOcrLinesBox.IsChecked == true;
         s.HistoryLimit = limit; s.IndentType = IndentBox.SelectedIndex == 1 ? "tab" : "space"; s.IndentSize = (IndentSizeBox.SelectedIndex + 1) * 2;
-        try { if (LoginBox.IsEnabled && (LoginBox.IsChecked == true) != LoginStartup.Enabled) LoginStartup.SetEnabled(LoginBox.IsChecked == true); store.Save(); changed(); } catch (Exception ex) { feedbackNotice.Show("Could not save: " + ex.Message); }
+        try { if (LoginBox.IsEnabled && (LoginBox.IsChecked == true) != LoginStartup.Enabled) LoginStartup.SetEnabled(LoginBox.IsChecked == true); store.Save(); UpdateLatinFallbackHint(); changed(); } catch (Exception ex) { feedbackNotice.Show("Could not save: " + ex.Message); }
     }
     private void SearchLanguages(object sender, TextChangedEventArgs e)
     {

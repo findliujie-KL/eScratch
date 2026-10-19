@@ -64,6 +64,8 @@ internal static class UiChecks
             ((Button)window.FindName("SettingsButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             check(((Border)window.FindName("PanelBackdrop")).Visibility == Visibility.Collapsed, "Clicking Settings again dismisses the panel");
             var editor = (TextEditor)window.FindName("Editor");
+            check(!editor.Options.EnableRectangularSelection && !editor.Options.EnableTextDragDrop,
+                "Scratch editor disables column selection and text drag/drop");
             editor.Text = "**Pinned snapshot**\n35% - 25%";
             editor.Select(2, 6);
             var pinnedMenu = editor.ContextMenu.Items.OfType<MenuItem>().Single(item => (string)item.Header == "Save copy as pinned note");
@@ -141,6 +143,71 @@ internal static class UiChecks
             }
             ((Button)window.FindName("FormatViewButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             check(!inlineEditor.Enabled && editor.Text.StartsWith("**Bold**"), "Source toggle reveals original Markdown without rewriting it");
+            foreach (var formatted in new[] { false, true })
+            {
+                inlineEditor.SetEnabled(formatted);
+                editor.Text = "first\nsecond"; editor.Select(0, 0); editor.CaretOffset = 0;
+                ICSharpCode.AvalonEdit.Editing.RectangleSelection.BoxSelectDownByLine.Execute(null, editor.TextArea);
+                check(editor.TextArea.Selection is not ICSharpCode.AvalonEdit.Editing.RectangleSelection,
+                    $"Column-selection keyboard commands cannot create a box in {(formatted ? "formatted" : "source")} view");
+                editor.Select(0, 0); editor.CaretOffset = 0;
+                var columns = new DataObject(DataFormats.UnicodeText, "A\nB");
+                columns.SetData(ICSharpCode.AvalonEdit.Editing.RectangleSelection.RectangularSelectionDataType, true);
+                var columnPaste = new DataObjectPastingEventArgs(columns, false, DataFormats.UnicodeText);
+                editor.RaiseEvent(columnPaste);
+                check(columnPaste.CommandCancelled && editor.Text == "A\nBfirst\nsecond" && editor.TextArea.Selection is not ICSharpCode.AvalonEdit.Editing.RectangleSelection,
+                    "Copied column text pastes as ordinary contiguous text");
+            }
+            inlineEditor.SetEnabled(true);
+            editor.Text = "**1234567**"; editor.Select(0, editor.Text.Length);
+            var formatNumber = editor.ContextMenu.Items.OfType<MenuItem>().Single(item => (string)item.Header == "Add thousand separators");
+            formatNumber.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            check(editor.Text == "**1,234,567**", "Number formatting reads visible text rather than hidden Markdown markers");
+            editor.Text = "**hello** tail"; editor.Select(3, 2);
+            bool cutCommandReachedCopy = false;
+            DataObjectCopyingEventHandler cancelCut = (_, e) =>
+            { cutCommandReachedCopy = (string)e.DataObject.GetData(DataFormats.UnicodeText) == "el"; e.CancelCommand(); };
+            DataObject.AddCopyingHandler(editor.TextArea, cancelCut);
+            ApplicationCommands.Cut.Execute(null, editor.TextArea);
+            DataObject.RemoveCopyingHandler(editor.TextArea, cancelCut);
+            check(cutCommandReachedCopy && editor.Text == "**hello** tail", "Routed Cut uses formatting-safe handling and respects copy cancellation");
+            inlineEditor.SetEnabled(false);
+            var scrollText = string.Join("\n", Enumerable.Repeat("A note with enough text to wrap onto several visual rows. ", 40));
+            foreach (var formatted in new[] { false, true })
+            foreach (var fontSize in new[] { 14d, 35d })
+            {
+                inlineEditor.SetEnabled(formatted); editor.FontSize = fontSize;
+                void LayoutEditor()
+                {
+                    var host = (FrameworkElement)window.Content; host.Measure(new Size(360, 240)); host.Arrange(new Rect(0, 0, 360, 240)); host.UpdateLayout();
+                    editor.TextArea.TextView.EnsureVisualLines();
+                }
+                void CheckEditScroll(Action edit, string action)
+                {
+                    editor.Text = scrollText; editor.Select(editor.Text.Length, 0); editor.CaretOffset = editor.Text.Length;
+                    LayoutEditor(); editor.ScrollToVerticalOffset(0); LayoutEditor();
+                    edit(); LayoutEditor();
+                    editor.Dispatcher.Invoke(DispatcherPriority.ApplicationIdle, new Action(() => { })); LayoutEditor();
+                    var caret = editor.TextArea.Caret.CalculateCaretRectangle();
+                    var view = editor.TextArea.TextView;
+                    check(view.VerticalOffset > 0 && caret.Top >= view.VerticalOffset - 1 && caret.Bottom <= view.VerticalOffset + view.ActualHeight + 1,
+                        $"{action} keeps caret visible in {(formatted ? "formatted" : "source")} view at font size {fontSize} (caret {caret.Top}-{caret.Bottom}, offset {view.VerticalOffset}, height {view.ActualHeight})");
+                }
+                CheckEditScroll(() => editor.TextArea.PerformTextInput("new text"), "Typing beyond viewport");
+                CheckEditScroll(() => editor.TextArea.PerformTextInput("\n"), "New line");
+                CheckEditScroll(() => typeof(MainWindow).GetMethod("PastePlainText", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, new object[] { "\n" + scrollText }), "Multiline paste / OCR insertion");
+                if (formatted) CheckEditScroll(() => inlineEditor.Delete(true), "Formatted deletion");
+                CheckEditScroll(() =>
+                {
+                    if (formatted) inlineEditor.ReplaceSelection("\n35+456");
+                    else { editor.Document.Insert(editor.Text.Length, "\n35+456"); editor.CaretOffset = editor.Text.Length; }
+                    editor.ScrollToVerticalOffset(0); LayoutEditor();
+                    typeof(MainWindow).GetMethod("CompleteCalculation", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, null);
+                }, "Calculation update");
+                editor.ScrollToVerticalOffset(0); LayoutEditor();
+                check(editor.VerticalOffset < 1, "Reading can scroll away from the caret without snapping back");
+            }
+            inlineEditor.SetEnabled(false); editor.FontSize = 14;
             editor.Text = "Keep this line\n35+456\nAnd this one";
             editor.CaretOffset = editor.Text.IndexOf("35+456", StringComparison.Ordinal) + "35+456".Length;
             typeof(MainWindow).GetMethod("CompleteCalculation", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, null);
@@ -338,6 +405,28 @@ internal static class UiChecks
             check(editor.FontFamily.Source == "Segoe UI" && editor.FontSize == 27, "Zoom uses the selected base font size");
             setZoom.Invoke(window, new object[] { 100 });
             store.State.History.Clear();
+            var fallbackPicker = (ComboBox)fontSettings.FindName("ChineseFallbackPicker");
+            check(fallbackPicker.IsEnabled && fallbackPicker.Items.Cast<ScratchFont>().Any(f => f.Source == "Microsoft YaHei") &&
+                !fallbackPicker.Items.Cast<ScratchFont>().Any(f => f.Source == "Arial"), "Chinese fallback picker lists Chinese-capable fonts and Automatic");
+            fallbackPicker.Text = chineseFont.Name;
+            check(store.State.Settings.ChineseFallbackFontFamily == "", "Typing a fallback name does not apply it live");
+            typeof(SettingsWindow).GetMethod("FontSelectionCommitted", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(fontSettings, new object[] { fallbackPicker, EventArgs.Empty });
+            check(new StateStore(store.DirectoryPath).State.Settings.ChineseFallbackFontFamily == "Microsoft YaHei", "Confirmed Chinese fallback font persists across restart");
+            typeof(MainWindow).GetMethod("ApplySettings", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, null);
+            check(editor.FontFamily.FamilyMaps.Any(m => m.Target.Contains("Microsoft YaHei")), "Saved Chinese fallback reaches the scratch editor");
+            var oldLatin = store.State.Settings.LastLatinFontFamily;
+            fontPicker.Text = "Arial";
+            check(store.State.Settings.LastLatinFontFamily == oldLatin, "Typing a font name does not change the remembered Latin fallback");
+            typeof(SettingsWindow).GetMethod("FontSelectionCommitted", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(fontSettings, new object[] { fontPicker, EventArgs.Empty });
+            check(new StateStore(store.DirectoryPath).State.Settings.LastLatinFontFamily == "Arial", "Confirmed Latin font becomes the persisted English fallback");
+            fontPicker.Text = chineseFont.Name;
+            typeof(SettingsWindow).GetMethod("FontSelectionCommitted", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(fontSettings, new object[] { fontPicker, EventArgs.Empty });
+            check(new StateStore(store.DirectoryPath).State.Settings.LastLatinFontFamily == "Arial", "Switching to Chinese preserves the last Latin font");
+            check(((TextBlock)fontSettings.FindName("LatinFallbackHint")).Text.Contains("Arial"), "All settings shows the remembered English fallback font");
+            typeof(SettingsWindow).GetMethod("ResetFontClick", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(fontSettings, new object[] { fontSettings, new RoutedEventArgs() });
+            check(new StateStore(store.DirectoryPath).State.Settings.ChineseFallbackFontFamily == "", "Reset font restores automatic Chinese fallback");
+            check(new StateStore(store.DirectoryPath).State.Settings.LastLatinFontFamily == "Cascadia Code, Consolas", "Reset font restores the default remembered Latin font");
+            FontFallbackChecks.Run(check);
             var paperPreview = Environment.GetEnvironmentVariable("ESCRATCH_PAPER_PREVIEW");
             if (!string.IsNullOrEmpty(paperPreview))
             {
@@ -438,6 +527,7 @@ internal static class UiChecks
                 new StateStore(store.DirectoryPath).State.History.Count == 1 && editor.Text == draftBeforeClear,
                 "Clearing history preserves pinned notes and the current draft");
             check(!((Button)window.FindName("ClearHistoryButton")).IsEnabled, "Clear history is disabled when only pinned notes remain");
+            MarkdownEditingChecks.Run(check);
             if (!string.IsNullOrEmpty(previewPath))
             {
                 var bitmap = new RenderTargetBitmap(520, 360, 96, 96, PixelFormats.Pbgra32);

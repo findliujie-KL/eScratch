@@ -10,6 +10,10 @@ public sealed class ScratchFont
     public string Source { get; }
     public string Name { get; }
     private readonly Lazy<string> chineseSample;
+    private readonly Lazy<bool> supportsChinese;
+    private readonly Lazy<bool> supportsLatin;
+    public bool SupportsChinese => supportsChinese.Value;
+    public bool IsLatinFont => supportsLatin.Value && !SupportsChinese;
     public string ChineseSample => chineseSample.Value;
     public static bool IsTextFont(FontFamily family)
     {
@@ -28,24 +32,37 @@ public sealed class ScratchFont
         }
         catch (Exception) { return false; }
     }
-    public ScratchFont(FontFamily family)
+    public ScratchFont(FontFamily family, string? displayName = null)
     {
         Source = family.Source;
-        Name = family.FamilyNames.Where(n => n.Key.IetfLanguageTag.StartsWith("zh", StringComparison.OrdinalIgnoreCase))
+        Name = displayName ?? family.FamilyNames.Where(n => n.Key.IetfLanguageTag.StartsWith("zh", StringComparison.OrdinalIgnoreCase))
             .OrderBy(n => n.Key.IetfLanguageTag.Equals("zh-CN", StringComparison.OrdinalIgnoreCase) ? 0 : 1)
             .Select(n => n.Value).FirstOrDefault() ?? Source;
         // Inspect only fonts whose rows are displayed, and do not mistake system
         // fallback glyphs for the selected font's own Chinese character support.
+        supportsChinese = new Lazy<bool>(() =>
+        {
+            try
+            {
+                var face = new Typeface(family, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
+                return face.TryGetGlyphTypeface(out var glyph) && "中文字体".All(c => glyph.CharacterToGlyphMap.ContainsKey(c));
+            }
+            catch (Exception) { return false; }
+        });
+        supportsLatin = new Lazy<bool>(() =>
+        {
+            if (Source == "Cascadia Code, Consolas") return true;
+            try
+            {
+                var face = new Typeface(family, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
+                return face.TryGetGlyphTypeface(out var glyph) && "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz".All(c => glyph.CharacterToGlyphMap.ContainsKey(c));
+            }
+            catch (Exception) { return false; }
+        });
         chineseSample = new Lazy<string>(() =>
         {
             if (Name.Any(c => (c >= '\u3400' && c <= '\u9fff') || (c >= '\uf900' && c <= '\ufaff'))) return "";
-            try
-            {
-                const string sample = "中文字体";
-                var face = new Typeface(family, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
-                return face.TryGetGlyphTypeface(out var glyph) && sample.All(c => glyph.CharacterToGlyphMap.ContainsKey(c)) ? sample : "";
-            }
-            catch (Exception) { return ""; }
+            return SupportsChinese ? "中文字体" : "";
         });
     }
     public override string ToString() => Name;

@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using System.Linq;
 using System.Windows;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using ICSharpCode.AvalonEdit;
@@ -31,24 +32,41 @@ public sealed class MarkdownEditor
     public MarkdownEditor(TextEditor editor)
     {
         this.editor = editor;
+        editor.TextArea.TextEntered += (_, _) => CaretScrolling.Request(editor);
         editor.TextArea.Caret.PositionChanged += (_, _) => { if (!applying) pendingStyle = null; };
         editor.TextArea.TextView.ElementGenerators.Add(new MarkerGenerator(this));
         editor.TextArea.TextView.LineTransformers.Add(new StyleTransformer(this));
         editor.TextArea.TextEntering += (_, e) =>
         {
             if (!Enabled || editor.IsReadOnly || e.Handled) return;
-            ReplaceSelection(e.Text); e.Handled = true;
+            if (e.Text == "\r" || e.Text == "\n" || e.Text == "\r\n") InsertNewLine();
+            else
+            {
+                ReplaceSelection(e.Text, editor.TextArea.OverstrikeMode);
+            }
+            e.Handled = true;
         };
-        editor.PreviewKeyDown += (_, e) =>
+        CommandManager.AddPreviewExecutedHandler(editor.TextArea, (_, e) =>
         {
             if (!Enabled || editor.IsReadOnly || e.Handled) return;
-            if ((e.Key == Key.Back || e.Key == Key.Delete) && (Keyboard.Modifiers == ModifierKeys.None || Keyboard.Modifiers == ModifierKeys.Control))
-            { Delete(e.Key == Key.Back, Keyboard.Modifiers == ModifierKeys.Control); e.Handled = true; }
-            else if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None)
-            { ReplaceSelection(Environment.NewLine); e.Handled = true; }
-            else if (e.Key == Key.Tab && Keyboard.Modifiers == ModifierKeys.None)
-            { ReplaceSelection(editor.Options.ConvertTabsToSpaces ? new string(' ', editor.Options.IndentationSize) : "\t"); e.Handled = true; }
-        };
+            if (e.Command == EditingCommands.Backspace || e.Command == EditingCommands.Delete ||
+                e.Command == EditingCommands.DeletePreviousWord || e.Command == EditingCommands.DeleteNextWord)
+            {
+                Delete(e.Command == EditingCommands.Backspace || e.Command == EditingCommands.DeletePreviousWord,
+                    e.Command == EditingCommands.DeletePreviousWord || e.Command == EditingCommands.DeleteNextWord);
+                e.Handled = true;
+            }
+            else if (e.Command == ApplicationCommands.Delete && editor.SelectionLength > 0)
+            { ReplaceSelection(""); e.Handled = true; }
+            else if (e.Command == EditingCommands.TabForward && !editor.TextArea.Selection.IsMultiline)
+            {
+                var position = Model.VisibleOffset(editor.SelectionStart);
+                var lineStart = position == 0 ? 0 : Model.Visible.LastIndexOf('\n', position - 1) + 1;
+                ReplaceSelection(editor.Options.GetIndentationString(position - lineStart + 1)); e.Handled = true;
+            }
+            // Multiline Tab and Shift+Tab safely operate on leading indentation
+            // through AvalonEdit, preserving selection and one-step undo.
+        });
     }
     public void SetEnabled(bool value)
     {
@@ -83,12 +101,16 @@ public sealed class MarkdownEditor
         return true;
     }
     public void ReplaceSelection(string text)
+        => ReplaceSelection(text, false);
+    private void ReplaceSelection(string text, bool overwrite)
     {
         var model = Model;
         var start = model.VisibleOffset(editor.SelectionStart);
         var end = model.VisibleOffset(editor.SelectionStart + editor.SelectionLength);
         var inherit = end == start && ReferenceEquals(pendingVersion, editor.Document.Version) && pendingStyle.HasValue
             ? pendingStyle.Value : model.InsertionStyle(start, end - start);
+        if (overwrite && end == start && start < model.Visible.Length && model.Visible[start] != '\r' && model.Visible[start] != '\n')
+            end = NextCharacter(model.Visible, start, false);
         Apply(model.Replace(start, end - start, text, inherit), start + new InlineMarkdown(text).Visible.Length, 0);
         // Trailing whitespace cannot be wrapped by Markdown emphasis. Remember
         // the typing style until a subsequent character gives it visible content.
@@ -97,6 +119,31 @@ public sealed class MarkdownEditor
     }
     public void ReplaceVisible(int start, int length, string text) =>
         Apply(Model.Replace(start, length, text), start + new InlineMarkdown(text).Visible.Length, 0);
+    public bool CutSelection(Func<string, bool> copy)
+    {
+        if (editor.IsReadOnly || editor.SelectionLength == 0) return false;
+        if (!copy(SelectedVisibleText())) return false;
+        ReplaceSelection(""); return true;
+    }
+    private void InsertNewLine()
+    {
+        var start = Model.VisibleOffset(editor.SelectionStart);
+        var lineStart = start == 0 ? 0 : Model.Visible.LastIndexOf('\n', start - 1) + 1;
+        var indentEnd = lineStart;
+        if (editor.TextArea.IndentationStrategy != null)
+            while (indentEnd < start && (Model.Visible[indentEnd] == ' ' || Model.Visible[indentEnd] == '\t')) indentEnd++;
+        ReplaceSelection(TextUtilities.GetNewLineFromDocument(editor.Document, editor.Document.GetLineByOffset(editor.SelectionStart).LineNumber)
+            + Model.Visible.Substring(lineStart, indentEnd - lineStart));
+    }
+    private static int NextCharacter(string text, int position, bool backwards)
+    {
+        // Treat a Windows newline as one unit; never leave a lone CR or LF.
+        if (backwards && position >= 2 && text[position - 2] == '\r' && text[position - 1] == '\n') return position - 2;
+        if (!backwards && position + 1 < text.Length && text[position] == '\r' && text[position + 1] == '\n') return position + 2;
+        var boundaries = StringInfo.ParseCombiningCharacters(text);
+        return backwards ? boundaries.Where(p => p < position).DefaultIfEmpty(0).Last()
+            : boundaries.Where(p => p > position).DefaultIfEmpty(text.Length).First();
+    }
     public void Delete(bool backwards, bool word = false)
     {
         var model = Model;
@@ -104,18 +151,22 @@ public sealed class MarkdownEditor
         var end = model.VisibleOffset(editor.SelectionStart + editor.SelectionLength);
         if (start == end)
         {
-            var boundaries = StringInfo.ParseCombiningCharacters(model.Visible);
-            if (backwards)
+            var target = NextCharacter(model.Visible, start, backwards);
+            if (word)
             {
-                start = boundaries.Where(p => p < start).DefaultIfEmpty(0).Last();
-                if (word) while (start > 0 && !char.IsWhiteSpace(model.Visible[start - 1])) start--;
+                // Use the same word rules as normal editor navigation, restricted
+                // to this line so Ctrl+Delete cannot skip across whole paragraphs.
+                var lineStart = start == 0 ? 0 : model.Visible.LastIndexOf('\n', start - 1) + 1;
+                var lineEnd = model.Visible.IndexOfAny(new[] { '\r', '\n' }, start);
+                if (lineEnd < 0) lineEnd = model.Visible.Length;
+                if ((backwards && start > lineStart) || (!backwards && start < lineEnd))
+                {
+                    var next = TextUtilities.GetNextCaretPosition(new StringTextSource(model.Visible.Substring(lineStart, lineEnd - lineStart)),
+                        start - lineStart, backwards ? System.Windows.Documents.LogicalDirection.Backward : System.Windows.Documents.LogicalDirection.Forward, CaretPositioningMode.WordStart);
+                    target = next < 0 ? (backwards ? lineStart : lineEnd) : lineStart + next;
+                }
             }
-            else
-            {
-                end = boundaries.FirstOrDefault(p => p > end);
-                if (end == 0) end = model.Visible.Length;
-                if (word) while (end < model.Visible.Length && !char.IsWhiteSpace(model.Visible[end])) end++;
-            }
+            if (backwards) start = target; else end = target;
         }
         if (end > start) Apply(model.Replace(start, end - start, ""), start, 0);
     }
@@ -124,6 +175,8 @@ public sealed class MarkdownEditor
         pendingStyle = null;
         applying = true;
         try
+        {
+        using (editor.Document.RunUpdate())
         {
         var old = editor.Text;
         var prefix = 0; while (prefix < old.Length && prefix < source.Length && old[prefix] == source[prefix]) prefix++;
@@ -135,8 +188,28 @@ public sealed class MarkdownEditor
         var end = model.SourceOffset(visibleStart + visibleLength);
         editor.Select(start, Math.Max(0, end - start));
         editor.CaretOffset = end;
+        if (old != source) editor.Document.UndoStack.PushOptional(new RestoreRedoSelection(editor));
+        }
         }
         finally { applying = false; }
+        // Custom formatted edits bypass AvalonEdit's normal text-input scrolling.
+        CaretScrolling.Request(editor);
+    }
+    private sealed class RestoreRedoSelection : IUndoableOperation
+    {
+        private readonly WeakReference editorReference;
+        private readonly int start, length, caret;
+        public RestoreRedoSelection(TextEditor editor)
+        {
+            editorReference = new WeakReference(editor);
+            start = editor.SelectionStart; length = editor.SelectionLength; caret = editor.CaretOffset;
+        }
+        public void Undo() { } // AvalonEdit already stores the pre-edit selection.
+        public void Redo()
+        {
+            if (editorReference.Target is TextEditor editor)
+            { editor.Select(start, length); editor.CaretOffset = caret; CaretScrolling.Request(editor); }
+        }
     }
     private sealed class MarkerGenerator : VisualLineElementGenerator
     {

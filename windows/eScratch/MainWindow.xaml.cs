@@ -21,6 +21,7 @@ public partial class MainWindow : Window
     private readonly Func<IDataObject?> readClipboard;
     private readonly Forms.NotifyIcon tray;
     private string? trayIconTheme;
+    private string? scratchFontKey;
     private readonly TrayFocusTracker trayFocus = new();
     private readonly DispatcherTimer saveTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private readonly TransientNotice statusNotice;
@@ -37,6 +38,8 @@ public partial class MainWindow : Window
         store = stateStore ?? new StateStore();
         ocr = new OcrService(store.DirectoryPath);
         InitializeComponent();
+        Editor.Options.EnableRectangularSelection = false;
+        Editor.Options.EnableTextDragDrop = false;
         PaperBackground.Attach(Editor, store.State.Settings);
         markdownEditor = new MarkdownEditor(Editor);
         statusNotice = new TransientNotice(Status);
@@ -60,8 +63,9 @@ public partial class MainWindow : Window
         var separators = new MenuItem { Header = "Add thousand separators" };
         var words = new MenuItem { Header = "Convert to words" };
         markdown.Click += (_, _) => PasteMarkdown();
-        separators.Click += (_, _) => { if (NumericText.TryAddSeparators(Editor.SelectedText, out var result)) ReplaceNumericSelection(result); };
-        words.Click += (_, _) => { if (NumericText.TryToWords(Editor.SelectedText, out var result)) ReplaceNumericSelection(result); };
+        string SelectedNumber() => markdownEditor.Enabled ? markdownEditor.SelectedVisibleText() : Editor.SelectedText;
+        separators.Click += (_, _) => { if (NumericText.TryAddSeparators(SelectedNumber(), out var result)) ReplaceNumericSelection(result); };
+        words.Click += (_, _) => { if (NumericText.TryToWords(SelectedNumber(), out var result)) ReplaceNumericSelection(result); };
         menu.Items.Add(paste); menu.Items.Add(markdown); menu.Items.Add(numberDivider); menu.Items.Add(separators); menu.Items.Add(words);
         menu.Items.Add(new Separator());
         var savePinned = new MenuItem { Header = "Save copy as pinned note", InputGestureText = "F12" };
@@ -80,15 +84,32 @@ public partial class MainWindow : Window
             markdown.InputGestureText = store.State.Settings.MarkdownShortcut.Replace("Control", "Ctrl");
             try { var data = readClipboard(); markdown.IsEnabled = !Editor.IsReadOnly && data != null && (data.GetDataPresent(DataFormats.UnicodeText) || data.GetDataPresent(DataFormats.Html)); }
             catch { markdown.IsEnabled = false; }
-            var canFormat = !Editor.IsReadOnly && NumericText.TryAddSeparators(Editor.SelectedText, out _);
+            var canFormat = !Editor.IsReadOnly && NumericText.TryAddSeparators(SelectedNumber(), out _);
             numberDivider.Visibility = separators.Visibility = words.Visibility = canFormat ? Visibility.Visible : Visibility.Collapsed;
-            words.IsEnabled = canFormat && NumericText.TryToWords(Editor.SelectedText, out _);
+            words.IsEnabled = canFormat && NumericText.TryToWords(SelectedNumber(), out _);
         };
         Editor.ContextMenu = menu;
         // AvalonEdit's default CanPaste only accepts text. Intercept the routed
         // command before that check so image-only Ctrl+V and Shift+Insert work.
         CommandManager.AddPreviewCanExecuteHandler(Editor.TextArea, CanPasteImage);
         CommandManager.AddPreviewExecutedHandler(Editor.TextArea, PasteImageCommand);
+        CommandManager.AddPreviewExecutedHandler(Editor.TextArea, (_, e) =>
+        {
+            if (e.Command != ApplicationCommands.Cut || !markdownEditor.Enabled || Editor.IsReadOnly || Editor.SelectionLength == 0) return;
+            e.Handled = true;
+            try
+            {
+                markdownEditor.CutSelection(text =>
+                {
+                    var data = new DataObject(DataFormats.UnicodeText, text);
+                    var copying = new DataObjectCopyingEventArgs(data, false);
+                    Editor.TextArea.RaiseEvent(copying);
+                    if (copying.CommandCancelled) return false;
+                    Clipboard.SetDataObject(data, true); return true;
+                });
+            }
+            catch (Exception ex) { statusNotice.Show("Could not cut: " + ex.Message); }
+        });
         tray = new Forms.NotifyIcon { Icon = new System.Drawing.Icon(Path.Combine(AppContext.BaseDirectory, "Assets", "icon.ico")), Text = "eScratch (WPF)", Visible = true };
         tray.MouseDoubleClick += (_, e) =>
         {
@@ -154,7 +175,12 @@ public partial class MainWindow : Window
         FormatViewButton.ToolTip = s.FormattedView ? "Formatted view · Click for Markdown source" : "Markdown source · Click for formatted view";
         System.Windows.Automation.AutomationProperties.SetName(FormatViewButton, FormatViewButton.ToolTip.ToString());
         FormatViewButton.SetResourceReference(Button.BackgroundProperty, s.FormattedView ? "Active" : "Panel");
-        Editor.FontFamily = new FontFamily(s.ScratchFontFamily);
+        var fontKey = s.ScratchFontFamily + "\n" + s.ChineseFallbackFontFamily + "\n" + s.LastLatinFontFamily;
+        if (scratchFontKey != fontKey)
+        {
+            Editor.FontFamily = ScratchFontFallback.Create(s.ScratchFontFamily, s.ChineseFallbackFontFamily, s.LastLatinFontFamily);
+            scratchFontKey = fontKey;
+        }
         var alignment = (TextAlignment)Enum.Parse(typeof(TextAlignment), s.ScratchAlignment);
         if (!Equals(Editor.TextArea.TextView.GetValue(TextBlock.TextAlignmentProperty), alignment))
         {
@@ -461,12 +487,6 @@ public partial class MainWindow : Window
             { FormatSelection(e.Key == Key.B ? InlineStyle.Bold : InlineStyle.Italic); e.Handled = true; return; }
             if (modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key == Key.X)
             { FormatSelection(InlineStyle.Strike); e.Handled = true; return; }
-            if (markdownEditor.Enabled && modifiers == ModifierKeys.Control && e.Key == Key.X && Editor.SelectionLength > 0 && !Editor.IsReadOnly)
-            {
-                try { Clipboard.SetText(markdownEditor.SelectedVisibleText()); markdownEditor.ReplaceSelection(""); }
-                catch (Exception ex) { statusNotice.Show("Could not cut: " + ex.Message); }
-                e.Handled = true; return;
-            }
         }
         if ((e.Key == Key.Return || e.Key == Key.Enter) &&
             (Keyboard.Modifiers == ModifierKeys.Control || Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift)) && Editor.IsKeyboardFocusWithin)
@@ -515,6 +535,7 @@ public partial class MainWindow : Window
         if (markdownEditor.Enabled) { markdownEditor.ReplaceVisible(visibleStart, visibleLength, completed); return; }
         Editor.Document.Replace(line.Offset, line.Length, completed);
         Editor.CaretOffset = line.Offset + completed.Length;
+        CaretScrolling.Request(Editor);
     }
     private void ReplaceNumericSelection(string replacement)
     {
@@ -523,6 +544,7 @@ public partial class MainWindow : Window
         var start = Editor.SelectionStart;
         Editor.Document.Replace(start, Editor.SelectionLength, replacement);
         Editor.CaretOffset = start + replacement.Length;
+        CaretScrolling.Request(Editor);
         Editor.Focus();
     }
     private void PasteMarkdown()
@@ -574,6 +596,9 @@ public partial class MainWindow : Window
     }
     private async void OnPaste(object sender, DataObjectPastingEventArgs e)
     {
+        if (e.DataObject.GetDataPresent(ICSharpCode.AvalonEdit.Editing.RectangleSelection.RectangularSelectionDataType) &&
+            ClipboardImage.TryReadPlainText(e.DataObject, out var columnText))
+        { e.CancelCommand(); if (!Editor.IsReadOnly) PastePlainText(columnText); return; }
         if (markdownEditor.Enabled && ClipboardImage.TryReadPlainText(e.DataObject, out var plain))
         { e.CancelCommand(); if (!Editor.IsReadOnly) PastePlainText(plain); return; }
         if (!ClipboardImage.IsAvailable(e.DataObject)) return;
@@ -588,6 +613,7 @@ public partial class MainWindow : Window
         var start = Editor.SelectionStart;
         Editor.Document.Replace(start, Editor.SelectionLength, text);
         Editor.CaretOffset = start + text.Length;
+        CaretScrolling.Request(Editor);
         Editor.Focus();
     }
     private async System.Threading.Tasks.Task PasteImageAsync(IDataObject data)

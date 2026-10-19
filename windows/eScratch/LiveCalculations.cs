@@ -69,7 +69,7 @@ public sealed class LiveCalculations
             if (y < origin.Y || y >= origin.Y + view.ActualHeight) continue;
             entries.Add((result, y));
         }
-        var signature = editor.FontFamily.Source + ":" + editor.FontSize + ":" + overlay.ActualWidth + ":" + string.Join(";", entries);
+        var signature = System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(editor.FontFamily) + ":" + editor.FontSize + ":" + overlay.ActualWidth + ":" + string.Join(";", entries);
         if (signature == previous) return;
         previous = signature;
         overlay.Children.Clear();

@@ -2,6 +2,18 @@
 
 User-facing changes for this branch. “Unreleased” means changes after the last tagged baseline; development milestone dates are commit dates, not release dates. Installer files may have been updated separately from tags.
 
+## 3.1.0 — 2026-10-19
+
+- Remember the last confirmed Latin font as the English fallback. Switching to a Chinese font preserves that choice, and All settings shows the remembered font. It supplies only missing Latin characters; the current scratch font stays first choice.
+
+- Add a Chinese fallback font picker in All settings → Appearance, with typeface previews and an Automatic system option. The scratch font remains first choice; the fallback supplies missing Chinese characters and related punctuation. Font choices apply on confirmation and persist across restarts.
+
+- Disable column selection and text drag/drop in both scratch editing modes. Copied column blocks paste as ordinary text.
+
+- Restore normal formatted-editing behavior for automatic indentation, tab stops, multiline Tab, word deletion, overwrite mode, Cut command alternatives and redo caret restoration. Number conversion uses selected visible text. See `windows/MARKDOWN-EDITING-AUDIT.md` for audit findings and the disabled column-selection and drag/drop features.
+
+- Keep the typing caret visible after formatted edits, paste/OCR insertion, number conversion and calculation updates. Scroll after layout settles, including wrapped text and large fonts, while preserving manual scrolling for reading.
+
 ## 3.0.1 — 2026-10-15
 
 - Tray icon uses a padded, tilted folded note colored to match the active paper theme, with a contrasting light/dark backing.
