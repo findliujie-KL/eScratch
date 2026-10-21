@@ -35,14 +35,18 @@ public sealed class Settings
 public sealed record HistoryEntry(string Id, string Text, DateTimeOffset CreatedAt)
 {
     public bool Pinned { get; init; }
+    public DateTimeOffset? DeletedAt { get; init; }
+    [JsonIgnore] public bool IsDeleted => DeletedAt.HasValue;
     [JsonIgnore] public string PinToolTip => Pinned ? "Unpin history entry" : "Pin history entry";
     [JsonIgnore] public string Preview => Text.Replace('\r', ' ').Replace('\n', ' ');
-    [JsonIgnore] public string Date => CreatedAt.ToLocalTime().ToString("g");
+    [JsonIgnore] public string Date => DeletedAt.HasValue ? "Expires " + DeletedAt.Value.AddDays(30).ToLocalTime().ToString("d") : CreatedAt.ToLocalTime().ToString("g");
+    [JsonIgnore] public string OpenToolTip => IsDeleted ? "Restore this pinned note" : "Open this note";
 }
 public sealed class AppState
 {
     public Settings Settings { get; set; } = new();
     public List<HistoryEntry> History { get; set; } = [];
+    public List<HistoryEntry> DeletedPinnedNotes { get; set; } = [];
     public string Draft { get; set; } = "";
 }
 public sealed class StateStore
@@ -67,6 +71,7 @@ public sealed class StateStore
         }
         else if (directory == null) ImportElectron();
         Normalize();
+        PurgeDeletedNotes();
     }
     private void ImportElectron()
     {
@@ -90,6 +95,7 @@ public sealed class StateStore
     }
     private void Normalize()
     {
+        State.DeletedPinnedNotes ??= [];
         State.Settings ??= new(); State.History ??= []; State.Draft ??= "";
         var s = State.Settings;
         if (!new[] { "Left", "Center", "Justify" }.Contains(s.ScratchAlignment)) s.ScratchAlignment = "Justify";
@@ -144,6 +150,37 @@ public sealed class StateStore
         State.History.Insert(0, new HistoryEntry(Guid.NewGuid().ToString("N"), text, DateTimeOffset.Now) { Pinned = true });
         try { Save(); }
         catch { State.History = previous; throw; }
+    }
+    public bool PurgeDeletedNotes()
+    {
+        var cutoff = DateTimeOffset.UtcNow.AddDays(-30);
+        var previous = State.DeletedPinnedNotes;
+        var retained = previous.Where(e => e != null && e.DeletedAt.HasValue && e.DeletedAt.Value > cutoff).ToList();
+        if (retained.Count == previous.Count) return false;
+        State.DeletedPinnedNotes = retained;
+        try { Save(); } catch { State.DeletedPinnedNotes = previous; throw; }
+        return true;
+    }
+    public void DeleteNote(string id)
+    {
+        var entry = State.History.FirstOrDefault(e => e.Id == id);
+        if (entry == null) return;
+        var history = State.History.ToList();
+        var bin = State.DeletedPinnedNotes.ToList();
+        State.History.Remove(entry);
+        if (entry.Pinned) State.DeletedPinnedNotes.Insert(0, entry with { DeletedAt = DateTimeOffset.UtcNow });
+        try { Save(); } catch { State.History = history; State.DeletedPinnedNotes = bin; throw; }
+    }
+    public void RestoreDeletedNote(string id)
+    {
+        PurgeDeletedNotes();
+        var entry = State.DeletedPinnedNotes.FirstOrDefault(e => e.Id == id);
+        if (entry == null) return;
+        var history = State.History.ToList();
+        var bin = State.DeletedPinnedNotes.ToList();
+        State.DeletedPinnedNotes.Remove(entry);
+        State.History.Insert(0, entry with { DeletedAt = null, Pinned = true });
+        try { Save(); } catch { State.History = history; State.DeletedPinnedNotes = bin; throw; }
     }
     public bool RestoreDefaults(Func<string, bool> registerShortcut)
     {

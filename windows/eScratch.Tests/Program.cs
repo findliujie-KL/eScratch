@@ -113,6 +113,18 @@ internal static class Program
             pinStore.Remember("Ordinary one"); pinStore.Remember("Ordinary two"); pinStore.Remember("Ordinary three");
             Check(pinStore.State.History.Count == 3 && pinStore.State.History[0].Id == pinnedId && pinStore.State.History[0].Pinned, "Pinned history survives automatic trimming and stays first");
             Check(new StateStore(pinStore.DirectoryPath).State.History[0].Pinned, "Pinned history survives restart");
+            pinStore.DeleteNote(pinnedId);
+            Check(new StateStore(pinStore.DirectoryPath).State.DeletedPinnedNotes.Single().Text == "Pinned draft", "Deleted pinned note persists in bin after restart");
+            pinStore.RestoreDeletedNote(pinnedId);
+            Check(pinStore.State.History.Single(e => e.Id == pinnedId).Pinned && pinStore.State.DeletedPinnedNotes.Count == 0, "Restoring retains pinned state and original identity");
+            pinStore.DeleteNote(pinStore.State.History.First(e => !e.Pinned).Id);
+            Check(pinStore.State.DeletedPinnedNotes.Count == 0, "Ordinary history deletion does not enter pinned bin");
+            pinStore.State.DeletedPinnedNotes.Add(new HistoryEntry("expired", "old", DateTimeOffset.Now) { Pinned = true, DeletedAt = DateTimeOffset.UtcNow.AddDays(-30) });
+            pinStore.State.DeletedPinnedNotes.Add(new HistoryEntry("recent", "recent", DateTimeOffset.Now) { Pinned = true, DeletedAt = DateTimeOffset.UtcNow.AddDays(-29) });
+            pinStore.Save();
+            var reloadedBin = new StateStore(pinStore.DirectoryPath);
+            Check(reloadedBin.State.DeletedPinnedNotes.Single().Id == "recent" && new StateStore(pinStore.DirectoryPath).State.DeletedPinnedNotes.Count == 1, "Startup removes expired notes permanently and keeps recent ones");
+            pinStore.Remember("Replacement ordinary");
             pinStore.TogglePin(pinnedId);
             Check(!pinStore.State.History.Any(entry => entry.Id == pinnedId), "Unpinned old history is subject to the limit");
             pinStore.State.History.Clear(); pinStore.Save();

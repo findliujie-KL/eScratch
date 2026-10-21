@@ -44,6 +44,11 @@
        <Button x:Name="ClearHistoryButton" DockPanel.Dock="Right" Content="Clear unpinned" Click="ClearClick" Background="Transparent" FontSize="12"/>
        <StackPanel><TextBlock Text="History" FontSize="20" FontWeight="SemiBold"/><TextBlock x:Name="HistorySummary" Foreground="{DynamicResource Secondary}" FontSize="11" Margin="0,3,0,0"/></StackPanel>
       </DockPanel>
+      <StackPanel Orientation="Horizontal" Margin="4,0,4,12">
+       <Button x:Name="RegularHistoryTab" Content="History" Tag="History" Click="HistoryTabClick" Margin="0,0,8,0"/>
+       <Button x:Name="PinnedHistoryTab" Content="Pinned" Tag="Pinned" Click="HistoryTabClick" Margin="0,0,8,0"/>
+       <Button x:Name="DeletedHistoryTab" Content="Bin" Tag="Bin" Click="HistoryTabClick"/>
+      </StackPanel>
       <DockPanel Margin="4,0,4,12">
        <Button DockPanel.Dock="Right" Content="Clear search" Click="ClearHistorySearch" Background="Transparent" FontSize="11" Margin="8,0,0,0"/>
        <Grid>
@@ -78,13 +83,17 @@
        <ListBox.ItemTemplate><DataTemplate>
         <Grid>
          <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-         <Button Click="RestoreEntryClick" Tag="{Binding}" Padding="0" BorderThickness="0" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Top" ToolTip="Open this note" AutomationProperties.Name="Open saved note">
+         <Button Click="RestoreEntryClick" Tag="{Binding}" Padding="0" BorderThickness="0" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Top" ToolTip="{Binding OpenToolTip}" AutomationProperties.Name="{Binding OpenToolTip}">
           <Button.Template><ControlTemplate TargetType="Button"><Border Background="Transparent"><ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Top"/></Border></ControlTemplate></Button.Template>
           <TextBlock Text="{Binding Text}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="132" FontSize="13" LineHeight="19"/>
          </Button>
          <DockPanel Grid.Row="1" Margin="0,10,0,0">
-          <Button DockPanel.Dock="Right" Content="×" Tag="{Binding}" Click="DeleteClick" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Secondary}" Width="20" Height="20" Padding="0" FontSize="12" ToolTip="Delete entry" AutomationProperties.Name="Delete history entry"/>
-          <Button DockPanel.Dock="Right" Tag="{Binding}" Click="PinHistoryClick" Background="Transparent" BorderThickness="0" Width="20" Height="20" Padding="0" ToolTip="{Binding PinToolTip}" AutomationProperties.Name="{Binding PinToolTip}">
+          <DockPanel.Resources>
+           <Style x:Key="ActiveNoteAction" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Style.Triggers><DataTrigger Binding="{Binding IsDeleted}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style>
+          </DockPanel.Resources>
+          <Button DockPanel.Dock="Right" Content="Restore" Tag="{Binding}" Click="RestoreDeletedClick" FontSize="11" Padding="5,2"><Button.Style><Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding IsDeleted}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></Button.Style></Button>
+          <Button DockPanel.Dock="Right" Style="{StaticResource ActiveNoteAction}" Content="×" Tag="{Binding}" Click="DeleteClick" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Secondary}" Width="20" Height="20" Padding="0" FontSize="12" ToolTip="Delete entry" AutomationProperties.Name="Delete history entry"/>
+          <Button DockPanel.Dock="Right" Style="{StaticResource ActiveNoteAction}" Tag="{Binding}" Click="PinHistoryClick" Background="Transparent" BorderThickness="0" Width="20" Height="20" Padding="0" ToolTip="{Binding PinToolTip}" AutomationProperties.Name="{Binding PinToolTip}">
            <Path Width="9" Height="11" Stretch="Uniform" StrokeThickness="1.5" StrokeLineJoin="Round" Data="M8,3 L16,3 L15,9 L18,13 L18,15 L6,15 L6,13 L9,9 Z M12,15 L12,22">
             <Path.Style><Style TargetType="Path"><Setter Property="Stroke" Value="{DynamicResource Secondary}"/><Setter Property="Fill" Value="Transparent"/><Style.Triggers><DataTrigger Binding="{Binding Pinned}" Value="True"><Setter Property="Stroke" Value="{DynamicResource Accent}"/><Setter Property="Fill" Value="{DynamicResource Accent}"/></DataTrigger></Style.Triggers></Style></Path.Style>
            </Path>

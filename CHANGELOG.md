@@ -2,6 +2,11 @@
 
 User-facing changes for this branch. “Unreleased” means changes after the last tagged baseline; development milestone dates are commit dates, not release dates. Installer files may have been updated separately from tags.
 
+## 3.2.0 — 2026-10-21
+
+- Separate the history board into History, Pinned, and Bin tabs, with search within each tab.
+- Confirm pinned-note deletion and keep deleted pinned notes in a recoverable bin for 30 days. Restoring retains the pin and original note date. Expired notes are removed at startup and while the app is running.
+
 ## 3.1.0 — 2026-10-19
 
 - Remember the last confirmed Latin font as the English fallback. Switching to a Chinese font preserves that choice, and All settings shows the remembered font. It supplies only missing Latin characters; the current scratch font stays first choice.

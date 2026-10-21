@@ -490,14 +490,17 @@ internal static class UiChecks
             ((Button)window.FindName("HistoryButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             var search = (TextBox)window.FindName("HistorySearch");
             var board = (ListBox)window.FindName("HistoryList");
+            check(board.Items.Count == 3, "Regular history excludes pinned notes");
+            ((Button)window.FindName("PinnedHistoryTab")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             search.Text = "COFFEE";
             check(board.Items.Count == 1 && ((HistoryEntry)board.Items[0]).Id == "board-1", "History search matches full note text case-insensitively");
+            ((Button)window.FindName("RegularHistoryTab")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             search.Text = "会议";
             check(board.Items.Count == 1 && ((HistoryEntry)board.Items[0]).Id == "board-3", "History search supports Chinese text");
             search.Text = "no such note";
             check(board.Items.Count == 0 && ((TextBlock)window.FindName("EmptyHistory")).Text.StartsWith("No matching"), "History search explains empty results");
             search.Clear();
-            check(board.Items.Count == 4 && store.State.History.Count == 4, "Clearing search restores the board without changing saved notes");
+            check(board.Items.Count == 3 && store.State.History.Count == 4, "Clearing search restores the board without changing saved notes");
             var content = (FrameworkElement)window.Content;
             content.Measure(new Size(700, 560)); content.Arrange(new Rect(0, 0, 700, 560)); content.UpdateLayout();
             var caretX = search.GetRectFromCharacterIndex(0).X;
@@ -527,6 +530,20 @@ internal static class UiChecks
                 new StateStore(store.DirectoryPath).State.History.Count == 1 && editor.Text == draftBeforeClear,
                 "Clearing history preserves pinned notes and the current draft");
             check(!((Button)window.FindName("ClearHistoryButton")).IsEnabled, "Clear history is disabled when only pinned notes remain");
+            ((Button)window.FindName("PinnedHistoryTab")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var pinned = (HistoryEntry)board.Items[0];
+            var deleteMethod = typeof(MainWindow).GetMethod("DeleteClick", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            deleteMethod.Invoke(window, new object[] { new Button { Tag = pinned }, new RoutedEventArgs() });
+            check(store.State.History.Count == 1 && ((Grid)window.FindName("ConfirmationOverlay")).Visibility == Visibility.Visible, "Pinned deletion asks before changing data");
+            ((Button)window.FindName("CancelConfirmationButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            check(store.State.History.Count == 1 && store.State.DeletedPinnedNotes.Count == 0, "Cancelling pinned deletion keeps the note");
+            deleteMethod.Invoke(window, new object[] { new Button { Tag = pinned }, new RoutedEventArgs() });
+            ((Button)window.FindName("ConfirmActionButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            check(store.State.History.Count == 0 && store.State.DeletedPinnedNotes.Count == 1, "Confirmed pinned deletion moves the note to the bin");
+            ((Button)window.FindName("DeletedHistoryTab")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            check(board.Items.Count == 1 && ((HistoryEntry)board.Items[0]).IsDeleted, "Bin has its own board");
+            typeof(MainWindow).GetMethod("RestoreDeletedClick", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, new object[] { new Button { Tag = board.Items[0] }, new RoutedEventArgs() });
+            check(store.State.History.Single().Pinned && store.State.DeletedPinnedNotes.Count == 0 && editor.Text == draftBeforeClear, "Restoring from bin keeps note pinned without replacing draft");
             MarkdownEditingChecks.Run(check);
             if (!string.IsNullOrEmpty(previewPath))
             {

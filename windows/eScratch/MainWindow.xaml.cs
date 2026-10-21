@@ -28,6 +28,8 @@ public partial class MainWindow : Window
     private Hotkey? hotkey;
     private bool quitting, reading;
     private int zoomPercent = 100;
+    private string historySection = "History";
+    private readonly DispatcherTimer binTimer = new() { Interval = TimeSpan.FromMinutes(1) };
     private long revision;
     private SettingsWindow? settingsWindow;
     private Action? confirmationAction;
@@ -54,6 +56,9 @@ public partial class MainWindow : Window
         ApplySettings();
         statusNotice.Show(store.Warning ?? "");
         Placeholder.Visibility = Editor.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        binTimer.Tick += (_, _) => { try { if (store.PurgeDeletedNotes()) RefreshHistory(); } catch (Exception ex) { statusNotice.Show("Could not clean the bin: " + ex.Message); } };
+        binTimer.Start();
+        Closed += (_, _) => binTimer.Stop();
         saveTimer.Tick += (_, _) => { saveTimer.Stop(); SaveState(); };
         DataObject.AddPastingHandler(Editor, OnPaste);
         var menu = new ContextMenu();
@@ -351,13 +356,28 @@ public partial class MainWindow : Window
     {
         if (HistoryList == null || HistorySearch == null) return;
         var query = HistorySearch.Text.Trim();
-        var entries = store.State.History.Where(entry => query.Length == 0 ||
+        var source = historySection == "Bin" ? store.State.DeletedPinnedNotes.OrderByDescending(e => e.DeletedAt).ToList() :
+            store.State.History.Where(e => e.Pinned == (historySection == "Pinned")).ToList();
+        var entries = source.Where(entry => query.Length == 0 ||
             entry.Text.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0).ToList();
         HistoryList.ItemsSource = entries;
-        EmptyHistory.Text = store.State.History.Count == 0 ? "Your saved scratches will appear here." : "No matching notes. Try another search.";
+        EmptyHistory.Text = source.Count == 0 ? (historySection == "Bin" ? "No deleted pinned notes." : "Your saved notes will appear here.") : "No matching notes. Try another search.";
         EmptyHistory.Visibility = entries.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        HistorySummary.Text = query.Length == 0 ? $"{entries.Count} saved notes · pinned first" : $"{entries.Count} of {store.State.History.Count} notes";
+        HistorySummary.Text = $"{entries.Count} of {source.Count} notes" + (historySection == "Bin" ? " · Automatically deleted after 30 days" : "");
+        foreach (var tab in new[] { RegularHistoryTab, PinnedHistoryTab, DeletedHistoryTab })
+            if ((string)tab.Tag == historySection) tab.SetResourceReference(Button.BackgroundProperty, "Active"); else tab.ClearValue(Button.BackgroundProperty);
+        ClearHistoryButton.Visibility = historySection == "History" ? Visibility.Visible : Visibility.Collapsed;
         ClearHistoryButton.IsEnabled = store.State.History.Any(entry => !entry.Pinned);
+    }
+    private void HistoryTabClick(object sender, RoutedEventArgs e)
+    {
+        historySection = (string)((Button)sender).Tag;
+        RefreshHistory();
+    }
+    private void RestoreDeletedClick(object sender, RoutedEventArgs e)
+    {
+        if ((sender as Button)?.Tag is not HistoryEntry entry) return;
+        try { store.RestoreDeletedNote(entry.Id); RefreshHistory(); } catch (Exception ex) { statusNotice.Show(ex.Message); }
     }
     private void SearchHistory(object sender, TextChangedEventArgs e) => RefreshHistory();
     private void ClearHistorySearch(object sender, RoutedEventArgs e) { HistorySearch.Clear(); HistorySearch.Focus(); }
@@ -389,13 +409,17 @@ public partial class MainWindow : Window
     private void RestoreClick(object sender, RoutedEventArgs e)
     {
         if (HistoryList.SelectedItem is not HistoryEntry entry) return;
+        if (entry.IsDeleted) { RestoreDeletedClick(new Button { Tag = entry }, e); return; }
         try { store.Remember(Editor.Text); Editor.Text = entry.Text; SaveState(); BackClick(sender, e); }
         catch (Exception ex) { statusNotice.Show(ex.Message); }
     }
     private void DeleteClick(object sender, RoutedEventArgs e)
     {
         var entry = (sender as Button)?.Tag as HistoryEntry ?? HistoryList.SelectedItem as HistoryEntry;
-        if (entry != null) { store.State.History.RemoveAll(h => h.Id == entry.Id); SaveState(); RefreshHistory(); }
+        if (entry == null || entry.IsDeleted) return;
+        void Delete() { try { store.DeleteNote(entry.Id); RefreshHistory(); } catch (Exception ex) { statusNotice.Show(ex.Message); } }
+        if (entry.Pinned) ShowConfirmation("Delete pinned note?", "This note will move to the bin. You can restore it for 30 days before it is automatically deleted.", "Move to bin", Delete, HistoryList);
+        else Delete();
     }
     private void PinHistoryClick(object sender, RoutedEventArgs e)
     {

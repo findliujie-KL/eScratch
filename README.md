@@ -1,4 +1,4 @@
-# eScratch 3.0
+# eScratch 3.2
 
 A scratchpad one keyboard shortcut away. Capture a thought, draft a message, paste text from a screenshot, or work out a quick calculation.
 
@@ -6,7 +6,7 @@ A scratchpad one keyboard shortcut away. Capture a thought, draft a message, pas
 
 ## Download
 
-[**Download the Windows 3.1.0 installer**](https://github.com/findliujie-KL/eScratch/releases/download/v3.1.0-net48/eScratch-3.1.0-net48-win-x64-setup.exe) · [Release notes and checksums](https://github.com/findliujie-KL/eScratch/releases/tag/v3.1.0-net48)
+[**Download the Windows 3.2.0 installer**](https://github.com/findliujie-KL/eScratch/releases/download/v3.2.0-net48/eScratch-3.2.0-net48-win-x64-setup.exe) · [Release notes and checksums](https://github.com/findliujie-KL/eScratch/releases/tag/v3.2.0-net48)
 
 For Windows 10/11 x64. The compact installer checks for .NET Framework 4.8+ and the Visual C++ x64 runtime used by OCR, and offers downloads when needed. Packages are unsigned. Existing notes and settings are preserved.
 
@@ -33,7 +33,7 @@ Ctrl+Enter explicitly inserts a result into the note. Repeating it reveals more 
 
 ## History you can find again
 
-Ctrl+H opens a full-window sticky-note board. Search the complete text of saved notes, pin important items, or reopen a note. **Clear unpinned** keeps pinned notes and your current draft. The unpinned history limit defaults to 10 and is configurable.
+Ctrl+H opens a full-window sticky-note board. Switch between History, Pinned and Bin tabs. Search the complete text within each tab, pin important items, or reopen a note. Deleting a pinned note asks for confirmation and moves it to the Bin, where it can be restored for 30 days before automatic removal. **Clear unpinned** keeps pinned notes and your current draft. The unpinned history limit defaults to 10 and is configurable.
 
 ## Paste text, screenshots and Markdown
 
