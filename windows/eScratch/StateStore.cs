@@ -34,11 +34,13 @@ public sealed class Settings
 }
 public sealed record HistoryEntry(string Id, string Text, DateTimeOffset CreatedAt)
 {
+    public List<NoteVersion> Versions { get; init; } = [];
     public bool Pinned { get; init; }
     public DateTimeOffset? DeletedAt { get; init; }
     [JsonIgnore] public bool IsDeleted => DeletedAt.HasValue;
     [JsonIgnore] public string PinToolTip => Pinned ? "Unpin history entry" : "Pin history entry";
     [JsonIgnore] public string Preview => Text.Replace('\r', ' ').Replace('\n', ' ');
+    [JsonIgnore] public string DisplayText => string.IsNullOrWhiteSpace(Text) ? "Empty note" : Text;
     [JsonIgnore] public string Date => DeletedAt.HasValue ? "Expires " + DeletedAt.Value.AddDays(30).ToLocalTime().ToString("d") : CreatedAt.ToLocalTime().ToString("g");
     [JsonIgnore] public string OpenToolTip => IsDeleted ? "Restore this pinned note" : "Open this note";
 }
@@ -48,28 +50,38 @@ public sealed class AppState
     public List<HistoryEntry> History { get; set; } = [];
     public List<HistoryEntry> DeletedPinnedNotes { get; set; } = [];
     public string Draft { get; set; } = "";
+    public string? ActiveNoteId { get; set; }
 }
-public sealed class StateStore
+public sealed partial class StateStore
 {
     public static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true, WriteIndented = true };
     public string DirectoryPath { get; }
     public AppState State { get; private set; } = new();
     public string? Warning { get; private set; }
-    public StateStore(string? directory = null)
+    private readonly Func<DateTimeOffset> utcNow;
+    private DateTimeOffset? lastCheckpoint;
+    public StateStore(string? directory = null, Func<DateTimeOffset>? utcNow = null)
     {
+        this.utcNow = utcNow ?? (() => DateTimeOffset.UtcNow);
         DirectoryPath = directory ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "eScratch", "Wpf");
         Directory.CreateDirectory(DirectoryPath);
         var path = Path.Combine(DirectoryPath, "state.json");
-        if (File.Exists(path))
+        baseline = ReadCurrent();
+        if (baseline != null)
         {
-            try { State = JsonSerializer.Deserialize<AppState>(File.ReadAllText(path), JsonOptions) ?? throw new JsonException(); }
+            try { State = JsonSerializer.Deserialize<AppState>(baseline, JsonOptions) ?? throw new JsonException(); }
             catch (JsonException)
             {
                 File.Copy(path, path + ".corrupt-" + DateTime.UtcNow.Ticks);
+                invalidBaseline = true;
                 Warning = "Unreadable saved data was backed up. Defaults have been restored.";
             }
         }
-        else if (directory == null) ImportElectron();
+        if (baseline == null || invalidBaseline)
+        {
+            if (RecoverLatest()) Warning = "Recovered notes from the latest available backup.";
+            else if (baseline == null && directory == null) ImportElectron();
+        }
         Normalize();
         PurgeDeletedNotes();
     }
@@ -112,9 +124,15 @@ public sealed class StateStore
         s.ScratchFontSize = Math.Max(8, Math.Min(48, s.ScratchFontSize));
         if (!new[] { 2, 4, 6, 8 }.Contains(s.IndentSize)) s.IndentSize = 2;
         s.OcrLanguages ??= ["eng"];
-        var validHistory = State.History.Where(h => h != null && !string.IsNullOrWhiteSpace(h.Text)).ToList();
-        State.History = validHistory.Where(h => h.Pinned).OrderByDescending(h => h.CreatedAt)
-            .Concat(validHistory.Where(h => !h.Pinned).OrderByDescending(h => h.CreatedAt).Take(s.HistoryLimit)).ToList();
+        var validHistory = State.History.Where(h => h != null && !h.IsDeleted &&
+            (h.Pinned || h.Id == State.ActiveNoteId || !string.IsNullOrWhiteSpace(h.Text)))
+            .Select(h => h.Text == null ? h with { Text = "" } : h).ToList();
+        if (string.IsNullOrEmpty(State.ActiveNoteId) || !validHistory.Any(h => h.Id == State.ActiveNoteId)) State.ActiveNoteId = null;
+        // Keep an opened note even if it is unpinned while editing. It still occupies
+        // one history slot, and becomes subject to normal trimming when detached.
+        var unpinned = validHistory.Where(h => !h.Pinned).OrderByDescending(h => h.Id == State.ActiveNoteId)
+            .ThenByDescending(h => h.CreatedAt).Take(s.HistoryLimit).OrderByDescending(h => h.CreatedAt);
+        State.History = validHistory.Where(h => h.Pinned).OrderByDescending(h => h.CreatedAt).Concat(unpinned).ToList();
     }
     private static string ValidShortcut(string? value, string fallback)
     {
@@ -125,31 +143,103 @@ public sealed class StateStore
     public void Save()
     {
         Normalize();
-        var path = Path.Combine(DirectoryPath, "state.json");
-        var temporary = path + ".tmp";
-        File.WriteAllText(temporary, JsonSerializer.Serialize(State, JsonOptions));
-        Compatibility.ReplaceFile(temporary, path);
+        SaveProtected();
+    }
+    // Editor transitions are a single persisted change. On failure the caller can
+    // keep displaying the current text and retry without losing or duplicating it.
+    private void ChangeNotes(Action change)
+    {
+        var history = State.History.ToList();
+        var bin = State.DeletedPinnedNotes.ToList();
+        var draft = State.Draft;
+        var activeNoteId = State.ActiveNoteId;
+        var checkpoint = lastCheckpoint;
+        try
+        {
+            change();
+            Save();
+            if (State.ActiveNoteId != activeNoteId || !State.History.Any(n => n.Id == activeNoteId && n.Pinned))
+                lastCheckpoint = null;
+        }
+        catch
+        {
+            lastCheckpoint = checkpoint;
+            State.History = history; State.DeletedPinnedNotes = bin;
+            State.Draft = draft; State.ActiveNoteId = activeNoteId;
+            throw;
+        }
+    }
+    private bool UpdateDraft(string text)
+    {
+        State.Draft = text;
+        var index = State.ActiveNoteId == null ? -1 : State.History.FindIndex(e => e.Id == State.ActiveNoteId && !e.IsDeleted);
+        if (index < 0) { State.ActiveNoteId = null; return false; }
+        var note = State.History[index];
+        if (note.Text == text) return true;
+        var now = utcNow();
+        // Autosave every change. Only checkpoint the original and the text before
+        // the first changed save after each ten-minute interval.
+        if (note.Pinned && (lastCheckpoint == null || now - lastCheckpoint.Value >= TimeSpan.FromMinutes(10)))
+        {
+            note = PreserveVersion(note, now);
+            lastCheckpoint = now;
+        }
+        State.History[index] = note with { Text = text };
+        return true;
+    }
+    private void ArchiveScratch(string text)
+    {
+        if (!string.IsNullOrWhiteSpace(text))
+            State.History.Insert(0, new HistoryEntry(Guid.NewGuid().ToString("N"), text, DateTimeOffset.Now));
+    }
+    public void SaveDraft(string text) => ChangeNotes(() => UpdateDraft(text));
+    public void StartScratch(string currentText)
+    {
+        ChangeNotes(() =>
+        {
+            if (!UpdateDraft(currentText)) ArchiveScratch(currentText);
+            State.Draft = ""; State.ActiveNoteId = null;
+        });
+    }
+    public void OpenNote(string id, string currentText, bool asNewScratch = false)
+    {
+        ChangeNotes(() =>
+        {
+            var linked = UpdateDraft(currentText);
+            // Read after the flush: the selected card can contain an older copy of
+            // the very note being edited. Capture before history-limit trimming.
+            var entry = State.History.FirstOrDefault(e => e.Id == id && !e.IsDeleted)
+                ?? throw new InvalidOperationException("This note is no longer available.");
+            var keepLink = !asNewScratch && (entry.Pinned || (linked && State.ActiveNoteId == id));
+            if (!linked) ArchiveScratch(currentText);
+            State.Draft = entry.Text;
+            State.ActiveNoteId = keepLink ? entry.Id : null;
+            lastCheckpoint = null;
+        });
     }
     public void Remember(string text)
     {
         if (string.IsNullOrWhiteSpace(text)) return;
-        State.History.Insert(0, new HistoryEntry(Guid.NewGuid().ToString("N"), text, DateTimeOffset.Now));
-        Save();
+        ChangeNotes(() => ArchiveScratch(text));
     }
     public void TogglePin(string id)
     {
         var index = State.History.FindIndex(entry => entry.Id == id);
         if (index < 0) return;
-        State.History[index] = State.History[index] with { Pinned = !State.History[index].Pinned };
-        Save();
+        ChangeNotes(() => State.History[index] = State.History[index] with { Pinned = !State.History[index].Pinned });
     }
     public void SavePinnedCopy(string text)
     {
         if (string.IsNullOrWhiteSpace(text)) return;
-        var previous = State.History.ToList();
-        State.History.Insert(0, new HistoryEntry(Guid.NewGuid().ToString("N"), text, DateTimeOffset.Now) { Pinned = true });
-        try { Save(); }
-        catch { State.History = previous; throw; }
+        ChangeNotes(() => State.History.Insert(0, new HistoryEntry(Guid.NewGuid().ToString("N"), text, DateTimeOffset.Now) { Pinned = true }));
+    }
+    public void ClearUnpinned()
+    {
+        ChangeNotes(() =>
+        {
+            State.History.RemoveAll(e => !e.Pinned);
+            if (!State.History.Any(e => e.Id == State.ActiveNoteId)) State.ActiveNoteId = null;
+        });
     }
     public bool PurgeDeletedNotes()
     {
@@ -165,11 +255,12 @@ public sealed class StateStore
     {
         var entry = State.History.FirstOrDefault(e => e.Id == id);
         if (entry == null) return;
-        var history = State.History.ToList();
-        var bin = State.DeletedPinnedNotes.ToList();
-        State.History.Remove(entry);
-        if (entry.Pinned) State.DeletedPinnedNotes.Insert(0, entry with { DeletedAt = DateTimeOffset.UtcNow });
-        try { Save(); } catch { State.History = history; State.DeletedPinnedNotes = bin; throw; }
+        ChangeNotes(() =>
+        {
+            State.History.Remove(entry);
+            if (entry.Pinned) State.DeletedPinnedNotes.Insert(0, entry with { DeletedAt = DateTimeOffset.UtcNow });
+            if (State.ActiveNoteId == id) State.ActiveNoteId = null;
+        });
     }
     public void RestoreDeletedNote(string id)
     {

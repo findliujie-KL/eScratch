@@ -54,6 +54,7 @@ public partial class MainWindow : Window
         Editor.Text = store.State.Draft;
         Editor.PreviewMouseWheel += ZoomWheel;
         ApplySettings();
+        UpdateNoteIndicator("Saved");
         statusNotice.Show(store.Warning ?? "");
         Placeholder.Visibility = Editor.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         binTimer.Tick += (_, _) => { try { if (store.PurgeDeletedNotes()) RefreshHistory(); } catch (Exception ex) { statusNotice.Show("Could not clean the bin: " + ex.Message); } };
@@ -156,12 +157,60 @@ public partial class MainWindow : Window
         StateChanged += (_, _) => { if (WindowState == WindowState.Minimized) HideToTray(); };
         Closing += OnClosing;
         Loaded += (_, _) => { Editor.Focus(); SettingsWindow.PreloadFonts(); };
-        Application.Current.SessionEnding += (_, _) => { quitting = true; SaveState(); };
+        Application.Current.SessionEnding += (_, e) => { if (!SaveState()) e.Cancel = true; else quitting = true; };
     }
-    private void SaveState()
+    private bool SaveState()
     {
-        store.State.Draft = Editor.Text;
-        try { store.Save(); } catch (Exception ex) { statusNotice.Show("Could not save: " + ex.Message); }
+        try
+        {
+            store.SaveDraft(Editor.Text);
+            saveTimer.Stop();
+            UpdateNoteIndicator("Saved");
+            if (HistoryPanel.Visibility == Visibility.Visible) RefreshHistory();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            UpdateNoteIndicator("Could not save");
+            if (ex is ProfileChangedException) ShowConflict();
+            statusNotice.Show("Could not save: " + ex.Message);
+            return false;
+        }
+    }
+    private void UpdateNoteIndicator(string saveStatus)
+    {
+        if (ActiveNoteStatus == null) return;
+        if (store.State.ActiveNoteId == null)
+        {
+            NoteBanner.Visibility = ActiveNoteStatus.Visibility = Visibility.Collapsed;
+            ActiveNoteStatus.Text = "";
+            return;
+        }
+        var entry = store.State.History.FirstOrDefault(note => note.Id == store.State.ActiveNoteId);
+        VersionsButton.Visibility = entry?.Pinned == true ? Visibility.Visible : Visibility.Collapsed;
+        NoteBanner.Visibility = ActiveNoteStatus.Visibility = entry == null ? Visibility.Collapsed : Visibility.Visible;
+        ActiveNoteStatus.Text = entry == null ? "" : (entry.Pinned ? "Editing pinned note" : "Editing saved note") + " · " + saveStatus;
+    }
+    private void ChangeScratch(Action transition)
+    {
+        saveTimer.Stop();
+        try
+        {
+            // Persist both the departing note and the new editor identity before replacing text.
+            transition();
+            revision++;
+            Editor.Text = store.State.Draft;
+            saveTimer.Stop();
+            UpdateNoteIndicator("Saved");
+            RefreshHistory();
+            BackClick(this, new RoutedEventArgs());
+        }
+        catch (Exception ex)
+        {
+            UpdateNoteIndicator("Could not save");
+            if (ex is ProfileChangedException) ShowConflict();
+            statusNotice.Show("Could not switch notes: " + ex.Message);
+        }
     }
     private void EditorChanged(object? sender, EventArgs e)
     {
@@ -169,6 +218,7 @@ public partial class MainWindow : Window
         if (Count == null) return;
         UpdateWordCount();
         Placeholder.Visibility = Editor.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        UpdateNoteIndicator("Saving…");
         saveTimer.Stop(); saveTimer.Start();
     }
     private void ApplySettings()
@@ -285,7 +335,7 @@ public partial class MainWindow : Window
             if (page == "help") settingsWindow?.ShowPage("help");
         }
     }
-    private void HideToTray() { if (store.State.Settings.CopyOnHide && !TryCopyOnHide()) return; DismissConfirmation(); SaveState(); settingsWindow?.Close(); Hide(); }
+    private void HideToTray() { if (store.State.Settings.CopyOnHide && !TryCopyOnHide()) return; if (!SaveState()) return; DismissConfirmation(); settingsWindow?.Close(); Hide(); }
     private void RestoreWindow()
     {
         if (!IsVisible || WindowState == WindowState.Minimized) StartResumedEntry();
@@ -309,36 +359,31 @@ public partial class MainWindow : Window
     private void StartResumedEntry()
     {
         if (store.State.Settings.ReopenLastScratch) return;
-        try
-        {
-            // Archive successfully before clearing, so failures never discard a draft.
-            store.Remember(Editor.Text);
-            revision++; Editor.Clear(); SaveState(); RefreshHistory();
-            BackClick(this, new RoutedEventArgs());
-        }
-        catch (Exception ex) { statusNotice.Show("Could not start a new entry: " + ex.Message); }
+        ChangeScratch(() => store.StartScratch(Editor.Text));
     }
     private void OnClosing(object? sender, CancelEventArgs e) { if (!quitting) { e.Cancel = true; HideToTray(); } }
     private void Quit()
     {
-        SaveState(); quitting = true; saveTimer.Stop(); statusNotice.Dispose(); hotkey?.Dispose();
+        if (!SaveState()) return;
+        quitting = true; saveTimer.Stop(); statusNotice.Dispose(); hotkey?.Dispose();
         tray.Visible = false; tray.Icon?.Dispose(); tray.Dispose();
         settingsWindow?.Close(); Application.Current.Shutdown();
     }
     private void NewClick(object sender, RoutedEventArgs e)
     {
-        try { store.Remember(Editor.Text); Editor.Clear(); SaveState(); BackClick(sender, e); }
-        catch (Exception ex) { statusNotice.Show("Could not save history: " + ex.Message); }
+        ChangeScratch(() => store.StartScratch(Editor.Text));
     }
     private void SavePinnedCopy()
     {
         if (string.IsNullOrWhiteSpace(Editor.Text)) { statusNotice.Show("Nothing to save yet."); return; }
+        if (!SaveState()) return;
         try { store.SavePinnedCopy(Editor.Text); RefreshHistory(); statusNotice.Show("Saved a pinned copy"); }
         catch (Exception ex) { statusNotice.Show("Could not save pinned note: " + ex.Message); }
     }
     private void BackClick(object sender, RoutedEventArgs e)
     {
         DismissConfirmation();
+        if (RecoveryPanel.Visibility == Visibility.Visible) RecoveryBackClick(sender, e);
         HistoryPanel.Visibility = SettingsPanel.Visibility = PanelBackdrop.Visibility = Visibility.Collapsed;
         settingsWindow?.Close();
         HistoryButton.ClearValue(Button.BackgroundProperty); SettingsButton.ClearValue(Button.BackgroundProperty);
@@ -392,6 +437,7 @@ public partial class MainWindow : Window
         bool wasOpen = HistoryPanel.Visibility == Visibility.Visible;
         BackClick(sender, e);
         if (wasOpen) return;
+        if (!SaveState()) return;
         RefreshHistory(); HistoryPanel.Visibility = PanelBackdrop.Visibility = Visibility.Visible;
         HistoryButton.SetResourceReference(Button.BackgroundProperty, "Active");
         HistorySearch.Focus();
@@ -410,29 +456,48 @@ public partial class MainWindow : Window
     {
         if (HistoryList.SelectedItem is not HistoryEntry entry) return;
         if (entry.IsDeleted) { RestoreDeletedClick(new Button { Tag = entry }, e); return; }
-        try { store.Remember(Editor.Text); Editor.Text = entry.Text; SaveState(); BackClick(sender, e); }
-        catch (Exception ex) { statusNotice.Show(ex.Message); }
+        ChangeScratch(() => store.OpenNote(entry.Id, Editor.Text));
+    }
+    private void HistoryContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        if (sender is not FrameworkElement host || host.DataContext is not HistoryEntry entry || !entry.Pinned || entry.IsDeleted)
+        { e.Handled = true; return; }
+        var copy = new MenuItem { Header = "Open as new scratch", Tag = entry };
+        copy.Click += OpenAsNewScratchClick;
+        host.ContextMenu.Items.Clear();
+        host.ContextMenu.Items.Add(copy);
+        var versions = new MenuItem { Header = "Version history" };
+        versions.Click += (_, _) => ShowVersions(entry.Id);
+        host.ContextMenu.Items.Add(versions);
+    }
+    private void OpenAsNewScratchClick(object sender, RoutedEventArgs e)
+    {
+        if ((sender as MenuItem)?.Tag is HistoryEntry entry)
+            ChangeScratch(() => store.OpenNote(entry.Id, Editor.Text, asNewScratch: true));
     }
     private void DeleteClick(object sender, RoutedEventArgs e)
     {
         var entry = (sender as Button)?.Tag as HistoryEntry ?? HistoryList.SelectedItem as HistoryEntry;
         if (entry == null || entry.IsDeleted) return;
-        void Delete() { try { store.DeleteNote(entry.Id); RefreshHistory(); } catch (Exception ex) { statusNotice.Show(ex.Message); } }
+        void Delete() { if (!SaveState()) return; try { store.DeleteNote(entry.Id); UpdateNoteIndicator("Saved"); RefreshHistory(); } catch (Exception ex) { statusNotice.Show(ex.Message); } }
         if (entry.Pinned) ShowConfirmation("Delete pinned note?", "This note will move to the bin. You can restore it for 30 days before it is automatically deleted.", "Move to bin", Delete, HistoryList);
         else Delete();
     }
     private void PinHistoryClick(object sender, RoutedEventArgs e)
     {
         if ((sender as Button)?.Tag is not HistoryEntry entry) return;
-        store.TogglePin(entry.Id);
-        RefreshHistory();
+        if (!SaveState()) return;
+        try { store.TogglePin(entry.Id); UpdateNoteIndicator("Saved"); RefreshHistory(); }
+        catch (Exception ex) { statusNotice.Show(ex.Message); }
     }
     private void ClearClick(object sender, RoutedEventArgs e)
     {
         if (!store.State.History.Any(entry => !entry.Pinned)) return;
         ShowConfirmation("Clear unpinned history?", "Delete all unpinned notes? Pinned notes and your current draft will be kept.", "Clear unpinned", () =>
         {
-            store.State.History.RemoveAll(entry => !entry.Pinned); SaveState(); RefreshHistory();
+            if (!SaveState()) return;
+            try { store.ClearUnpinned(); UpdateNoteIndicator("Saved"); RefreshHistory(); }
+            catch (Exception ex) { statusNotice.Show(ex.Message); }
         }, ClearHistoryButton);
     }
     internal void ShowConfirmation(string title, string message, string actionLabel, Action confirm, UIElement returnFocus)
@@ -471,6 +536,7 @@ public partial class MainWindow : Window
         if (wasOpen) return;
         settingsWindow = new SettingsWindow(store, ocr, shortcut => hotkey?.Register(shortcut) == true,
             () => { ApplySettings(); SaveState(); RefreshHistory(); });
+        settingsWindow.BackupsRequested += () => BackupsClick(this, new RoutedEventArgs());
         settingsWindow.Closed += (_, _) => { SettingsContent.Content = null; settingsWindow = null; SettingsPanel.Visibility = PanelBackdrop.Visibility = Visibility.Collapsed; SettingsButton.ClearValue(Button.BackgroundProperty); };
         SettingsContent.Content = settingsWindow;
         settingsWindow.FullPageChanged += full =>
@@ -488,6 +554,11 @@ public partial class MainWindow : Window
         if (ConfirmationOverlay.IsVisible)
         {
             if (e.Key == Key.Escape) { DismissConfirmation(); e.Handled = true; }
+            return;
+        }
+        if (RecoveryPanel.Visibility == Visibility.Visible)
+        {
+            if (e.Key == Key.Escape) { RecoveryBackClick(this, e); e.Handled = true; }
             return;
         }
         if (e.Key == Key.F1 && Keyboard.Modifiers == ModifierKeys.None)

@@ -23,6 +23,8 @@ internal static class Program
         try
         {
             CompatibilityChecks.Run(folder, Check);
+            PinnedNoteStateChecks.Run(Check);
+            RecoveryChecks.Run(folder, Check);
             InlineMarkdownChecks.Run(Check);
             foreach (var theme in PaperThemes.Names)
             foreach (var light in new[] { true, false })
@@ -124,6 +126,7 @@ internal static class Program
             pinStore.Save();
             var reloadedBin = new StateStore(pinStore.DirectoryPath);
             Check(reloadedBin.State.DeletedPinnedNotes.Single().Id == "recent" && new StateStore(pinStore.DirectoryPath).State.DeletedPinnedNotes.Count == 1, "Startup removes expired notes permanently and keeps recent ones");
+            pinStore = reloadedBin;
             pinStore.Remember("Replacement ordinary");
             pinStore.TogglePin(pinnedId);
             Check(!pinStore.State.History.Any(entry => entry.Id == pinnedId), "Unpinned old history is subject to the limit");

@@ -3,7 +3,7 @@
  <shell:WindowChrome.WindowChrome><shell:WindowChrome CaptionHeight="44" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/></shell:WindowChrome.WindowChrome>
  <Grid Background="{DynamicResource Surface}">
   <Grid.RowDefinitions><RowDefinition Height="44"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-  <Border Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1">
+  <Border x:Name="Toolbar" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1">
    <Grid Margin="12,0">
     <Button x:Name="FormatViewButton" HorizontalAlignment="Left" VerticalAlignment="Center" Width="36" Height="28" Padding="0" Background="Transparent" Click="FormatViewClick" ToolTip="Toggle formatted text / Markdown source" AutomationProperties.Name="Toggle formatted text" shell:WindowChrome.IsHitTestVisibleInChrome="True">
      <Grid>
@@ -22,7 +22,15 @@
     </StackPanel>
    </Grid>
   </Border>
-  <Grid Grid.Row="1">
+  <DockPanel Grid.Row="1">
+   <Border x:Name="NoteBanner" DockPanel.Dock="Top" Visibility="Collapsed" Background="{DynamicResource BannerPaper}" BorderBrush="{DynamicResource BannerEdge}" BorderThickness="4,0,0,1" Padding="14,5">
+    <DockPanel>
+     <Button x:Name="VersionsButton" DockPanel.Dock="Right" Content="Version history" Click="ActiveVersionsClick" FontSize="12" Padding="9,4" Background="Transparent" Foreground="{DynamicResource BannerInk}" BorderBrush="{DynamicResource BannerEdge}"/>
+     <Path Width="12" Height="15" Stretch="Uniform" Fill="{DynamicResource BannerInk}" Stroke="{DynamicResource BannerInk}" StrokeThickness="1.6" Margin="0,0,9,0" Data="M8,3 L16,3 L15,9 L18,13 L18,15 L6,15 L6,13 L9,9 Z M12,15 L12,22"/>
+     <TextBlock x:Name="ActiveNoteStatus" VerticalAlignment="Center" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource BannerInk}" TextTrimming="CharacterEllipsis" ToolTip="Changes save directly to the original note."/>
+    </DockPanel>
+   </Border>
+   <Grid>
    <local:PaperSurface x:Name="PaperBackground" IsHitTestVisible="False"/>
    <editor:TextEditor x:Name="Editor" FontFamily="Cascadia Code, Consolas" FontSize="14" Padding="20" Background="Transparent" Foreground="{DynamicResource Ink}" WordWrap="True" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" TextChanged="EditorChanged" AutomationProperties.Name="Draft editor"/>
    <Canvas x:Name="CalculationOverlay" ClipToBounds="True"/>
@@ -48,6 +56,7 @@
        <Button x:Name="RegularHistoryTab" Content="History" Tag="History" Click="HistoryTabClick" Margin="0,0,8,0"/>
        <Button x:Name="PinnedHistoryTab" Content="Pinned" Tag="Pinned" Click="HistoryTabClick" Margin="0,0,8,0"/>
        <Button x:Name="DeletedHistoryTab" Content="Bin" Tag="Bin" Click="HistoryTabClick"/>
+       <Button Content="Backups &amp; transfer" Click="BackupsClick" Margin="12,0,0,0" Background="Transparent"/>
       </StackPanel>
       <DockPanel Margin="4,0,4,12">
        <Button DockPanel.Dock="Right" Content="Clear search" Click="ClearHistorySearch" Background="Transparent" FontSize="11" Margin="8,0,0,0"/>
@@ -65,6 +74,10 @@
        <ListBox.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ListBox.ItemsPanel>
        <ListBox.ItemContainerStyle>
         <Style TargetType="ListBoxItem">
+         <EventSetter Event="ContextMenuOpening" Handler="HistoryContextMenuOpening"/>
+         <Setter Property="ContextMenu"><Setter.Value>
+          <ContextMenu><MenuItem Header="Open as new scratch"/></ContextMenu>
+         </Setter.Value></Setter>
          <Setter Property="Width" Value="{Binding Tag, RelativeSource={RelativeSource AncestorType=ListBox}}"/>
          <Setter Property="Padding" Value="0"/>
          <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
@@ -85,7 +98,7 @@
          <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
          <Button Click="RestoreEntryClick" Tag="{Binding}" Padding="0" BorderThickness="0" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Top" ToolTip="{Binding OpenToolTip}" AutomationProperties.Name="{Binding OpenToolTip}">
           <Button.Template><ControlTemplate TargetType="Button"><Border Background="Transparent"><ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Top"/></Border></ControlTemplate></Button.Template>
-          <TextBlock Text="{Binding Text}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="132" FontSize="13" LineHeight="19"/>
+          <TextBlock Text="{Binding DisplayText}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="132" FontSize="13" LineHeight="19"/>
          </Button>
          <DockPanel Grid.Row="1" Margin="0,10,0,0">
           <DockPanel.Resources>
@@ -108,7 +121,32 @@
    </Border>
    <Border x:Name="SettingsPanel" Width="320" HorizontalAlignment="Right" Visibility="Collapsed" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Line}" BorderThickness="1,0,0,0"><ContentControl x:Name="SettingsContent"/></Border>
   </Grid>
-  <TextBlock x:Name="Count" Grid.Row="2" Text="0 words" HorizontalAlignment="Right" Margin="16,4,16,8" FontSize="12" Foreground="{DynamicResource Muted}"/>
+  </DockPanel>
+  <DockPanel Grid.Row="2" LastChildFill="True">
+   <TextBlock x:Name="Count" DockPanel.Dock="Right" Text="0 words" Margin="16,4,16,8" FontSize="12" Foreground="{DynamicResource Muted}"/>
+
+  </DockPanel>
+  <Border x:Name="RecoveryPanel" Grid.Row="1" Grid.RowSpan="2" Visibility="Collapsed" Background="{DynamicResource Surface}" Padding="20,14" KeyboardNavigation.TabNavigation="Cycle">
+   <DockPanel>
+    <DockPanel DockPanel.Dock="Top">
+     <Button DockPanel.Dock="Right" Content="Back" Click="RecoveryBackClick" Padding="12,5"/>
+     <TextBlock x:Name="RecoveryTitle" FontSize="19" FontWeight="SemiBold" VerticalAlignment="Center"/>
+    </DockPanel>
+    <TextBlock x:Name="RecoveryHint" DockPanel.Dock="Top" TextWrapping="Wrap" Foreground="{DynamicResource Secondary}" Margin="0,10"/>
+    <WrapPanel x:Name="TransferActions" DockPanel.Dock="Top" Margin="0,0,0,10">
+     <Button Content="Export notes…" Click="ExportClick" Margin="0,0,8,0"/>
+     <Button x:Name="ImportButton" Content="Import notes…" Click="ImportClick" Margin="0,0,8,0"/>
+     <Button x:Name="MergeButton" Content="Keep my text and reload" Click="ResolveClick"/>
+    </WrapPanel>
+    <TextBlock DockPanel.Dock="Bottom" x:Name="RecoveryMessage" TextWrapping="Wrap" Foreground="{DynamicResource Secondary}" Margin="0,6,0,0"/>
+    <Button DockPanel.Dock="Bottom" HorizontalAlignment="Right" x:Name="RecoverButton" Click="RecoverClick" Margin="0,10,0,0"/>
+    <Grid x:Name="RecoveryBrowser">
+     <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="3*"/></Grid.ColumnDefinitions>
+     <ListBox x:Name="RecoveryList" SelectionChanged="RecoverySelected" DisplayMemberPath="Label" Background="{DynamicResource Panel}" Foreground="{DynamicResource Ink}" BorderBrush="{DynamicResource Line}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Available backups or versions"/>
+     <TextBox Grid.Column="1" x:Name="RecoveryPreview" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Margin="10,0,0,0" AutomationProperties.Name="Recovery preview"/>
+    </Grid>
+   </DockPanel>
+  </Border>
   <Grid x:Name="ConfirmationOverlay" Grid.RowSpan="3" Visibility="Collapsed" Background="#66000000" KeyboardNavigation.TabNavigation="Cycle">
    <Border Width="390" MaxWidth="390" Margin="24" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="12">
     <Border.Effect><DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="8" Opacity="0.22"/></Border.Effect>

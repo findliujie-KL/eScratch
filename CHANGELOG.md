@@ -2,6 +2,15 @@
 
 User-facing changes for this branch. “Unreleased” means changes after the last tagged baseline; development milestone dates are commit dates, not release dates. Installer files may have been updated separately from tags.
 
+## 3.3.0 — 2026-12-20
+
+- Opening a pinned note now edits and autosaves the original. Starting a new scratch, switching notes, hiding and quitting flush pending changes without creating an unpinned duplicate. The connection survives restarting the app.
+- Show an editing/saved indicator and offer Open as new scratch on pinned cards for independent copies. F12 remains an explicit pinned-copy action.
+- Keep empty pinned notes and block leaving the editor if saving fails.
+- Show a pinned editing banner with save status and access to 30 prior versions. Preserve the original on first edit and checkpoint further changes at 10-minute intervals while autosave continues.
+- Keep rolling profile backups, recover from damaged or missing state and detect conflicting saves.
+- Preview backups and import or export notes through Backups & transfer.
+
 ## 3.2.0 — 2026-10-21
 
 - Separate the history board into History, Pinned, and Bin tabs, with search within each tab.

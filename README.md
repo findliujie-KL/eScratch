@@ -1,4 +1,4 @@
-# eScratch 3.2
+# eScratch 3.3
 
 A scratchpad one keyboard shortcut away. Capture a thought, draft a message, paste text from a screenshot, or work out a quick calculation.
 
@@ -6,7 +6,7 @@ A scratchpad one keyboard shortcut away. Capture a thought, draft a message, pas
 
 ## Download
 
-[**Download the Windows 3.2.0 installer**](https://github.com/findliujie-KL/eScratch/releases/download/v3.2.0-net48/eScratch-3.2.0-net48-win-x64-setup.exe) · [Release notes and checksums](https://github.com/findliujie-KL/eScratch/releases/tag/v3.2.0-net48)
+[**Download the Windows 3.3.0 installer**](https://github.com/findliujie-KL/eScratch/releases/download/v3.3.0-net48/eScratch-3.3.0-net48-win-x64-setup.exe) · [Release notes and checksums](https://github.com/findliujie-KL/eScratch/releases/tag/v3.3.0-net48)
 
 For Windows 10/11 x64. The compact installer checks for .NET Framework 4.8+ and the Visual C++ x64 runtime used by OCR, and offers downloads when needed. Packages are unsigned. Existing notes and settings are preserved.
 
@@ -33,7 +33,13 @@ Ctrl+Enter explicitly inserts a result into the note. Repeating it reveals more 
 
 ## History you can find again
 
-Ctrl+H opens a full-window sticky-note board. Switch between History, Pinned and Bin tabs. Search the complete text within each tab, pin important items, or reopen a note. Deleting a pinned note asks for confirmation and moves it to the Bin, where it can be restored for 30 days before automatic removal. **Clear unpinned** keeps pinned notes and your current draft. The unpinned history limit defaults to 10 and is configurable.
+Ctrl+H opens a full-window sticky-note board. Switch between History, Pinned and Bin tabs. Search the complete text within each tab, pin important items, or reopen a note. Opening a pinned note edits and autosaves that original; starting a new scratch saves it without making a duplicate. Right-click a pinned card and choose **Open as new scratch** to work on an independent copy. F12 still saves a separate pinned copy. Deleting a pinned note asks for confirmation and moves it to the Bin, where it can be restored for 30 days before automatic removal. **Clear unpinned** keeps pinned notes and your current draft. The unpinned history limit defaults to 10 and is configurable.
+
+A banner above the scratch shows when you are editing a pinned original. Choose **Version history** to preview and restore up to 30 earlier versions. Autosave continues while you type. The first edit after opening a pinned note preserves the original. Further edits preserve a version at most once every 10 minutes, skipping consecutive duplicates. Restoring also saves the text you replace.
+
+Open **Backups & transfer** from History or All settings to preview local backups, import missing notes or export saved notes, versions and the draft as JSON. Exports omit settings and the Bin. Keep exports private and store a copy on a separate drive. Automatic backups stay beside your profile and include the previous save plus up to 14 snapshots taken at least an hour apart when data changes. They can contain deleted text.
+
+If another window saves first, eScratch pauses saving and offers to keep your local edits as a pinned copy while loading the newer profile.
 
 ## Paste text, screenshots and Markdown
 

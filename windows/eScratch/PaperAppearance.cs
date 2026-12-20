@@ -20,7 +20,18 @@ public static class PaperThemes
             case "Drafting paper": colors = light ? new[] { "#eff5f8", "#dde9f0", "#304859", "#607889", "#326e99", "#9bb7c9" } : new[] { "#1b2935", "#243746", "#dfebf4", "#a2bbce", "#8fc8ed", "#54768e" }; break;
             default: colors = light ? new[] { "#f4f5f9", "#e8eaf2", "#343a50", "#626b85", "#596bb0", "#d4d8e5" } : new[] { "#20212b", "#292b38", "#e0e2ed", "#a8aec6", "#b0baff", "#393c50" }; break;
         }
-        return new Dictionary<string, string> { ["Surface"] = colors[0], ["Panel"] = colors[1], ["Ink"] = colors[2], ["Secondary"] = colors[3], ["Muted"] = colors[3], ["Accent"] = colors[4], ["Line"] = colors[5], ["Hover"] = colors[5], ["Active"] = colors[5] };
+        var banner = (name, light) switch
+        {
+            ("Book paper", true) => ("#EBD9AE", "#79551C", "#C4A364"),
+            ("Book paper", false) => ("#49391F", "#F6D897", "#957239"),
+            ("Sage notebook", true) => ("#D1E4CD", "#2E543C", "#90B48D"),
+            ("Sage notebook", false) => ("#324C3B", "#C5EBC9", "#658D70"),
+            ("Drafting paper", true) => ("#CBE5ED", "#204E65", "#81B2C2"),
+            ("Drafting paper", false) => ("#26495E", "#C3E9FA", "#5694AF"),
+            (_, true) => ("#DCE5F6", "#394F7C", "#A2B6D7"),
+            _ => ("#303D59", "#D1E1FF", "#637DAA")
+        };
+        return new Dictionary<string, string> { ["BannerPaper"] = banner.Item1, ["BannerInk"] = banner.Item2, ["BannerEdge"] = banner.Item3, ["Surface"] = colors[0], ["Panel"] = colors[1], ["Ink"] = colors[2], ["Secondary"] = colors[3], ["Muted"] = colors[3], ["Accent"] = colors[4], ["Line"] = colors[5], ["Hover"] = colors[5], ["Active"] = colors[5] };
     }
 }
 

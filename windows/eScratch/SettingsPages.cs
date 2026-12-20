@@ -11,6 +11,7 @@ namespace eScratch;
 public partial class SettingsWindow
 {
     public event Action<bool>? FullPageChanged;
+    public event Action? BackupsRequested;
     private readonly Dictionary<FrameworkElement, FrameworkElement> settingRows = new();
     private string currentPage = "quick";
     private string helpReturnPage = "quick";
@@ -82,6 +83,9 @@ public partial class SettingsWindow
             Section("Keyboard shortcuts", ToggleBox, NewBox, MarkdownBox);
             Section("OCR & pasting", LanguagePicker, JoinOcrLinesBox);
             Section("History & editing", HistoryLimitBox, IndentBox);
+            var backups = new Button { Content = "Backups, import & export", HorizontalAlignment = HorizontalAlignment.Left };
+            backups.Click += (_, _) => BackupsRequested?.Invoke();
+            SettingsRows.Children.Add(backups);
             Section("About", VersionText);
             HelpRow("License", "MIT · Includes third-party components; see THIRD-PARTY-NOTICES.txt in the application folder.");
             AddRow(RestoreDefaultsButton); NavigateButton("Help & shortcuts", "help");
@@ -102,7 +106,7 @@ public partial class SettingsWindow
             HelpRow("Copy a result", "Click the result; right-click for other number formats.");
             HelpRow("Insert result / reveal more decimals", "Ctrl+Enter at the end of the expression"); HelpRow("Cycle displayed units", "Ctrl+Shift+Enter");
             Heading("View"); HelpRow("Zoom in / out", "Ctrl+scroll up / down (75–250%)"); HelpRow("Reset zoom", "Ctrl+0");
-            Heading("History"); HelpRow("Find a saved note", "Search on the History board. Click a note to reopen it."); HelpRow("Keep a note", "Pin it. Clear unpinned keeps pinned notes and your current draft.");
+            Heading("History"); HelpRow("Find a saved note", "Search on the History board. Click a note to reopen it."); HelpRow("Edit a pinned note", "Changes save back to the original. Right-click its card → Open as new scratch to edit an independent copy."); HelpRow("Keep a note", "Pin it. Clear unpinned keeps pinned notes and your current draft.");
             Heading("Shortcut scope"); HelpRow("Inside eScratch", "All shortcuts above work inside the app unless marked system-wide. Editing shortcuts require focus in the scratch.");
         }
     }

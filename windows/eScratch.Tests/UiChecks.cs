@@ -545,6 +545,7 @@ internal static class UiChecks
             typeof(MainWindow).GetMethod("RestoreDeletedClick", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, new object[] { new Button { Tag = board.Items[0] }, new RoutedEventArgs() });
             check(store.State.History.Single().Pinned && store.State.DeletedPinnedNotes.Count == 0 && editor.Text == draftBeforeClear, "Restoring from bin keeps note pinned without replacing draft");
             MarkdownEditingChecks.Run(check);
+            PinnedNoteUiChecks.Run(window, store, check);
             if (!string.IsNullOrEmpty(previewPath))
             {
                 var bitmap = new RenderTargetBitmap(520, 360, 96, 96, PixelFormats.Pbgra32);
