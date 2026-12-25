@@ -173,7 +173,12 @@ internal static class HistoryPageChecks
     {
         var board = (ListBox)window.FindName("HistoryList");
         var search = (TextBox)window.FindName("HistorySearch");
-        void Send(string keys) { System.Windows.Forms.SendKeys.SendWait(keys); Pump(150); }
+        void Send(string keys)
+        {
+            System.Windows.Forms.SendKeys.SendWait(keys); Pump(150);
+            Console.WriteLine($"KEYS {keys}: focus={Keyboard.FocusedElement?.GetType().Name ?? "none"} modifiers={Keyboard.Modifiers} selected={board.SelectedIndex} active={window.IsActive}");
+        }
+        window.PreviewKeyDown += (_, e) => Console.WriteLine($"  received {e.Key} modifiers={Keyboard.Modifiers}");
         string? FocusedNote() => (Keyboard.FocusedElement as ListBoxItem)?.DataContext is HistoryEntry entry ? entry.Id : null;
         store.State.Settings.HistoryLimit = 10;
         store.State.History.RemoveAll(n => !n.Pinned);
