@@ -37,6 +37,9 @@ public sealed record HistoryEntry(string Id, string Text, DateTimeOffset Created
     public List<NoteVersion> Versions { get; init; } = [];
     public bool Pinned { get; init; }
     public DateTimeOffset? DeletedAt { get; init; }
+    // Board-only display state; never saved.
+    [JsonIgnore] public bool IsActive { get; init; }
+    [JsonIgnore] public string Match { get; init; } = "";
     [JsonIgnore] public bool IsDeleted => DeletedAt.HasValue;
     [JsonIgnore] public string PinToolTip => Pinned ? "Unpin history entry" : "Pin history entry";
     [JsonIgnore] public string Preview => Text.Replace('\r', ' ').Replace('\n', ' ');
@@ -251,16 +254,30 @@ public sealed partial class StateStore
         try { Save(); } catch { State.DeletedPinnedNotes = previous; throw; }
         return true;
     }
-    public void DeleteNote(string id)
+    public HistoryEntry? DeleteNote(string id)
     {
         var entry = State.History.FirstOrDefault(e => e.Id == id);
-        if (entry == null) return;
+        if (entry == null) return null;
         ChangeNotes(() =>
         {
             State.History.Remove(entry);
             if (entry.Pinned) State.DeletedPinnedNotes.Insert(0, entry with { DeletedAt = DateTimeOffset.UtcNow });
             if (State.ActiveNoteId == id) State.ActiveNoteId = null;
         });
+        return entry;
+    }
+    // Unpinned notes skip the bin, so the caller keeps them while undo is offered.
+    // Returns how many are back; the history limit can still drop the oldest.
+    public int UndoDelete(IReadOnlyCollection<HistoryEntry> entries, string? activeNoteId = null)
+    {
+        ChangeNotes(() =>
+        {
+            State.History.AddRange(entries.Where(e => State.History.All(n => n.Id != e.Id)).ToList());
+            // Reattach only while the editor still shows that note's text.
+            if (State.ActiveNoteId == null && entries.Any(e => e.Id == activeNoteId && e.Text == State.Draft))
+                State.ActiveNoteId = activeNoteId;
+        });
+        return entries.Count(e => State.History.Any(n => n.Id == e.Id));
     }
     public void RestoreDeletedNote(string id)
     {

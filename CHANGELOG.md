@@ -2,6 +2,16 @@
 
 User-facing changes for this branch. “Unreleased” means changes after the last tagged baseline; development milestone dates are commit dates, not release dates. Installer files may have been updated separately from tags.
 
+## Unreleased
+
+- Redesign History with a sidebar for Recent, Pinned, Bin and Backups, showing a note count for each section. It shrinks to icons in narrow windows. "History" is now "Recent". Shorter cards and a single top row fit about twice as many notes in the default window.
+- Offer Undo for eight seconds after deleting unpinned notes, or press Ctrl+Z on the board. Quick successive deletes are undone together.
+- Search Recent and Pinned together, highlight matches, show the text around a match further down a note and mention matches in the Bin. Search starts empty each time History opens.
+- Mark the note being edited and show how many recent notes are kept.
+- Browse from the keyboard: Down from search, arrow keys, Enter to open, and Ctrl+1/2/3 for Recent, Pinned and Bin.
+- Right-click any note to open, copy, pin or delete it. Clear unpinned moved to the ⋯ menu.
+- Show status and error messages while History is open; they were hidden behind the page.
+
 ## 3.3.0 — 2026-12-20
 
 - Opening a pinned note now edits and autosaves the original. Starting a new scratch, switching notes, hiding and quitting flush pending changes without creating an unpinned duplicate. The connection survives restarting the app.

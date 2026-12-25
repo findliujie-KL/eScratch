@@ -19,9 +19,18 @@ jobs:
         run: ./windows/build.ps1
       - name: Verify persistence, shortcuts and native OCR
         shell: pwsh
+        env:
+          ESCRATCH_HISTORY_PREVIEW: ${{ github.workspace }}/windows/artifacts/history-preview
+          ESCRATCH_KEYBOARD_CHECKS: '1'
         run: |
           dotnet build windows/eScratch.Tests/eScratch.Tests.csproj
           ./windows/eScratch.Tests/bin/Debug/net48/eScratch.Tests.exe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: history-page-screenshots
+          path: windows/artifacts/history-preview/*.png
+          if-no-files-found: ignore
       - name: Build .NET Framework portable package
         shell: pwsh
         run: ./windows/build.ps1 -Publish

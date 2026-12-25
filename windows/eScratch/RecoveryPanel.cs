@@ -46,6 +46,7 @@ public partial class MainWindow
         try
         {
             store.ResolveConflict(Editor.Text);
+            ForgetDeleted();
             saveTimer.Stop();
             RecoveryBackClick(sender, e);
             BackClick(sender, e);

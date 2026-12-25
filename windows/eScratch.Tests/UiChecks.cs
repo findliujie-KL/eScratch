@@ -524,12 +524,12 @@ internal static class UiChecks
             content.UpdateLayout();
             check(((SolidColorBrush)Application.Current.Resources["Note"]).Color.R == 0x38, "History note palette switches to dark mode");
             var draftBeforeClear = editor.Text;
-            ((Button)window.FindName("ClearHistoryButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            ((MenuItem)window.FindName("ClearHistoryItem")).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             ((Button)window.FindName("ConfirmActionButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             check(store.State.History.Count == 1 && store.State.History[0].Id == "board-1" && store.State.History[0].Pinned &&
                 new StateStore(store.DirectoryPath).State.History.Count == 1 && editor.Text == draftBeforeClear,
                 "Clearing history preserves pinned notes and the current draft");
-            check(!((Button)window.FindName("ClearHistoryButton")).IsEnabled, "Clear history is disabled when only pinned notes remain");
+            check(!((MenuItem)window.FindName("ClearHistoryItem")).IsEnabled, "Clear history is disabled when only pinned notes remain");
             ((Button)window.FindName("PinnedHistoryTab")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             var pinned = (HistoryEntry)board.Items[0];
             var deleteMethod = typeof(MainWindow).GetMethod("DeleteClick", BindingFlags.Instance | BindingFlags.NonPublic)!;
@@ -553,6 +553,7 @@ internal static class UiChecks
                 var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap));
                 using var output = File.Create(Path.ChangeExtension(previewPath, "dark.png")); encoder.Save(output);
             }
+            HistoryPageChecks.Run(window, store, check);
         }
         finally
         {
