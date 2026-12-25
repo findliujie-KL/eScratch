@@ -258,6 +258,7 @@ public partial class MainWindow
         undoNotes.Add(deleted);
         if (wasActive) undoActiveNoteId = deleted.Id;
         UndoText.Text = Quantity(undoNotes.Count, "note deleted", "notes deleted");
+        statusNotice.Show(""); // An older message could cover the Undo button.
         UndoBar.Visibility = Visibility.Visible;
         undoTimer.Stop(); undoTimer.Start();
     }

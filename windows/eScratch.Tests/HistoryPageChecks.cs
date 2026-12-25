@@ -59,6 +59,7 @@ internal static class HistoryPageChecks
         store.Save();
 
         Press(Find<Button>("RegularHistoryTab"));
+        Find<TextBlock>("Status").Text = ""; // Left by the earlier failed-save checks.
         search.Text = "left over";
         Press(Find<Button>("HistoryButton"));
         check(search.Text == "" && board.Items.Count == 5, "Reopening History starts with an empty search");
@@ -104,8 +105,10 @@ internal static class HistoryPageChecks
 
         Press(Find<Button>("RegularHistoryTab"));
         var before = store.State.History.Single(n => n.Id == "r3");
+        Find<TextBlock>("Status").Text = "Earlier message";
         Delete("r3"); Delete("r2");
         check(Ids().SequenceEqual(new[] { "r1", "r4", "r5" }) && undoBar.Visibility == Visibility.Visible && Find<TextBlock>("UndoText").Text == "2 notes deleted", "Deleting unpinned notes offers one combined undo");
+        check(Find<TextBlock>("Status").Text == "", "Offering undo clears older messages that could cover it");
         Layout(700, 500);
         Save(content, 700, 500, "undo");
         Press(Find<Button>("UndoButton"));
