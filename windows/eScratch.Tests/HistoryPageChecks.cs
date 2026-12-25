@@ -168,17 +168,22 @@ internal static class HistoryPageChecks
         if (Environment.GetEnvironmentVariable("ESCRATCH_KEYBOARD_CHECKS") == "1") RealKeyboard(window, store, check);
     }
 
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
     // Opt-in: opens a real window and sends real key presses, so run it only where nobody is typing.
     private static void RealKeyboard(MainWindow window, StateStore store, Action<bool, string> check)
     {
         var board = (ListBox)window.FindName("HistoryList");
         var search = (TextBox)window.FindName("HistorySearch");
-        void Send(string keys)
+        // Not SendKeys: its Windows Forms message loop swallows arrows and Enter before WPF sees them.
+        void Send(Key key, bool control = false)
         {
-            System.Windows.Forms.SendKeys.SendWait(keys); Pump(150);
-            Console.WriteLine($"KEYS {keys}: focus={Keyboard.FocusedElement?.GetType().Name ?? "none"} modifiers={Keyboard.Modifiers} selected={board.SelectedIndex} active={window.IsActive}");
+            void Post(Key k, bool up) => keybd_event((byte)KeyInterop.VirtualKeyFromKey(k), 0, (k is Key.Up or Key.Down or Key.Left or Key.Right or Key.Delete ? 1u : 0u) | (up ? 2u : 0u), UIntPtr.Zero);
+            if (control) Post(Key.LeftCtrl, false);
+            Post(key, false); Post(key, true);
+            if (control) Post(Key.LeftCtrl, true);
+            Pump(150);
         }
-        window.PreviewKeyDown += (_, e) => Console.WriteLine($"  received {e.Key} modifiers={Keyboard.Modifiers}");
         string? FocusedNote() => (Keyboard.FocusedElement as ListBoxItem)?.DataContext is HistoryEntry entry ? entry.Id : null;
         store.State.Settings.HistoryLimit = 10;
         store.State.History.RemoveAll(n => !n.Pinned);
@@ -189,26 +194,26 @@ internal static class HistoryPageChecks
         store.Save();
         window.Show(); window.Activate(); Pump(500);
         check(window.IsActive, "Test window receives keyboard input");
-        if (((Border)window.FindName("HistoryPanel")).Visibility == Visibility.Visible) Send("^h");
-        Send("^h");
+        if (((Border)window.FindName("HistoryPanel")).Visibility == Visibility.Visible) Send(Key.H, true);
+        Send(Key.H, true);
         check(search.IsKeyboardFocused && search.Text == "", "Ctrl+H focuses an empty search");
-        Send("^2");
+        Send(Key.D2, true);
         check(search.IsKeyboardFocused && board.Items.Cast<HistoryEntry>().All(n => n.Pinned) && board.Items.Count > 0, "Ctrl+2 shows pinned notes");
-        Send("^3"); Send("^1");
+        Send(Key.D3, true); Send(Key.D1, true);
         check(board.Items.Count == 5 && search.IsKeyboardFocused, "Ctrl+1 returns to recent notes");
-        Send("{DOWN}");
+        Send(Key.Down);
         check(FocusedNote() == "k1", "Down focuses the first note");
-        Send("{RIGHT}");
+        Send(Key.Right);
         check(FocusedNote() == "k2", "Right moves to the next note");
-        Send("{DOWN}");
+        Send(Key.Down);
         check(FocusedNote() == "k4", "Down moves to the note below");
-        Send("{DELETE}");
+        Send(Key.Delete);
         check(FocusedNote() == "k5" && board.Items.Count == 4, "Focus moves to the next note after a delete");
-        Send("^z");
+        Send(Key.Z, true);
         check(board.Items.Count == 5 && FocusedNote() != null, "Ctrl+Z restores the note and keeps focus on the board");
-        Send("{UP}"); Send("{UP}"); Send("{UP}");
+        Send(Key.Up); Send(Key.Up); Send(Key.Up);
         check(search.IsKeyboardFocused, "Up from the first row returns to search");
-        Send("{DOWN}"); Send("{ENTER}");
+        Send(Key.Down); Send(Key.Enter);
         check(((Border)window.FindName("HistoryPanel")).Visibility == Visibility.Collapsed && ((TextEditor)window.FindName("Editor")).Text.StartsWith("Keyboard note"), "Enter opens the focused note");
         window.Hide();
     }
