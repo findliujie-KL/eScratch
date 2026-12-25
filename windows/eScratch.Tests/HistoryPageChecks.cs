@@ -16,7 +16,14 @@ using eScratch;
 
 internal static class HistoryPageChecks
 {
-    public static void Run(MainWindow window, StateStore store, Action<bool, string> check)
+    public static void Run(MainWindow window, StateStore store, Action<bool, string> report)
+    {
+        // Report every failure from one run; UI runs are slow to repeat.
+        var failures = new System.Collections.Generic.List<string>();
+        RunAll(window, store, (passed, label) => { if (passed) report(true, label); else { failures.Add(label); Console.WriteLine("FAIL: " + label); } });
+        report(failures.Count == 0, "History page: " + (failures.Count == 0 ? "all checks" : string.Join("; ", failures)));
+    }
+    private static void RunAll(MainWindow window, StateStore store, Action<bool, string> check)
     {
         T Find<T>(string name) => (T)window.FindName(name);
         object? Invoke(string method, params object[] arguments) => typeof(MainWindow).GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, arguments);
@@ -51,6 +58,7 @@ internal static class HistoryPageChecks
         store.State.DeletedPinnedNotes.Add(new HistoryEntry("binned", "Old venue quote", now.AddDays(-30)) { Pinned = true, DeletedAt = DateTimeOffset.UtcNow.AddDays(-2) });
         store.Save();
 
+        Press(Find<Button>("RegularHistoryTab"));
         search.Text = "left over";
         Press(Find<Button>("HistoryButton"));
         check(search.Text == "" && board.Items.Count == 5, "Reopening History starts with an empty search");
