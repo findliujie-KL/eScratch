@@ -79,7 +79,7 @@ internal static class HistoryPageChecks
         check(board.Items.Count == 2 && Preview(0).Inlines.OfType<Run>().Count(r => r.Text == "parking" && r.Background != null) == 1, "Search highlights matches on the card");
         check(NotePreview.Excerpt(store.State.History.Single(n => n.Id == "r3").Text, "parking").StartsWith("…- a parking"), "Search preview jumps to a match below the visible lines");
         check(NotePreview.Excerpt("Short parking note", "parking") == "Short parking note" && NotePreview.Excerpt("Short", "") == "Short", "Search preview keeps the start of a note when the match is already visible");
-        check(NotePreview.Excerpt(string.Concat(Enumerable.Repeat("😀", 400)) + "x", "x").IndexOf('\uFFFD') < 0 && !char.IsLowSurrogate(NotePreview.Excerpt("a" + string.Concat(Enumerable.Repeat("😀", 400)) + "x", "x")[1]),
+        check(NotePreview.Excerpt(string.Concat(Enumerable.Repeat("😀", 400)) + "x", "x").IndexOf('\uFFFD') < 0 && !char.IsLowSurrogate(NotePreview.Excerpt(string.Concat(Enumerable.Repeat("😀", 400)) + "bx", "x")[1]),
             "Search preview never splits an emoji");
         Save(content, 700, 500, "search");
         search.Text = "venue";

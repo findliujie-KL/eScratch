@@ -95,7 +95,7 @@ public partial class MainWindow
     private void HistoryBoardSizeChanged(object sender, SizeChangedEventArgs e)
     {
         // Leave room for the scroll bar so it never drops a column.
-        var width = Math.Max(200, HistoryList.ActualWidth - 12);
+        var width = Math.Max(200, HistoryList.ActualWidth - SystemParameters.VerticalScrollBarWidth - 4);
         var columns = Math.Max(1, (int)(width / 205));
         HistoryList.Tag = Math.Floor(width / columns);
     }
