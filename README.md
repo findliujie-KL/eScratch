@@ -1,4 +1,4 @@
-# eScratch 3.3
+# eScratch 3.4
 
 A scratchpad one keyboard shortcut away. Capture a thought, draft a message, paste text from a screenshot, or work out a quick calculation.
 
@@ -6,7 +6,7 @@ A scratchpad one keyboard shortcut away. Capture a thought, draft a message, pas
 
 ## Download
 
-[**Download the Windows 3.3.0 installer**](https://github.com/findliujie-KL/eScratch/releases/download/v3.3.0-net48/eScratch-3.3.0-net48-win-x64-setup.exe) · [Release notes and checksums](https://github.com/findliujie-KL/eScratch/releases/tag/v3.3.0-net48)
+[**Download the Windows 3.4.0 installer**](https://github.com/findliujie-KL/eScratch/releases/download/v3.4.0-net48/eScratch-3.4.0-net48-win-x64-setup.exe) · [Release notes and checksums](https://github.com/findliujie-KL/eScratch/releases/tag/v3.4.0-net48)
 
 For Windows 10/11 x64. The compact installer checks for .NET Framework 4.8+ and the Visual C++ x64 runtime used by OCR, and offers downloads when needed. Packages are unsigned. Existing notes and settings are preserved.
 
@@ -74,13 +74,13 @@ Except for the window toggle, shortcuts operate inside eScratch. System-wide mou
 
 | Edition | Branch | Status |
 | --- | --- | --- |
-| Windows 3.0 · .NET Framework 4.8 | [`wpf-net48`](https://github.com/findliujie-KL/eScratch/tree/wpf-net48) | Latest features and active development |
+| Windows 3.4 · .NET Framework 4.8 | [`wpf-net48`](https://github.com/findliujie-KL/eScratch/tree/wpf-net48) | Latest features and active development |
 | Windows · .NET 10 WPF | [`wpf-rewrite`](https://github.com/findliujie-KL/eScratch/tree/wpf-rewrite) | Earlier edition; updates deferred |
-| Electron · Windows, macOS, Linux | [`main`](https://github.com/findliujie-KL/eScratch/tree/main) | Earlier edition; does not yet contain all Windows 3.0 features |
+| Electron · Windows, macOS, Linux | [`main`](https://github.com/findliujie-KL/eScratch/tree/main) | Earlier edition; does not yet contain all Windows 3.4 features |
 
-[All releases](https://github.com/findliujie-KL/eScratch/releases) remain available. Features described above apply to Windows 3.0.
+[All releases](https://github.com/findliujie-KL/eScratch/releases) remain available. Features described above apply to Windows 3.4.
 
-## Build and develop Windows 3.0
+## Build and develop Windows 3.4
 
 Use the `wpf-net48` branch. Install a .NET SDK supporting C# 12 (8+), .NET Framework 4.8+, and the Visual C++ x64 runtime. The SDK is a development tool, not a runtime requirement for users.
 

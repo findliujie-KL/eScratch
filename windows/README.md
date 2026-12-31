@@ -65,8 +65,8 @@ The installer script uses .tools/inno/ISCC.exe by default, or accepts -Compiler
 with the path to Inno Setup 7. Outputs are isolated under windows/artifacts/net48:
 
 - portable/: complete application folder, including English OCR and library dependencies.
-- eScratch-3.0.0-net48-win-x64-portable.zip: extract all files and run eScratch.exe.
-- installer/eScratch-3.0.0-net48-win-x64-setup.exe: compact per-user installer.
+- eScratch-<version>-net48-win-x64-portable.zip: extract all files and run eScratch.exe.
+- installer/eScratch-<version>-net48-win-x64-setup.exe: compact per-user installer.
 
 Both need Framework 4.8+ and the Visual C++ x64 runtime for native OCR. No separate
 self-contained flavor is needed: the goal is to use Windows Framework rather

@@ -6,6 +6,11 @@ on:
   pull_request:
     paths: ['windows/**', '.github/workflows/wpf.yml']
   workflow_dispatch:
+    inputs:
+      draft_release:
+        description: Build the installer and save it to an unpublished draft release
+        type: boolean
+        default: false
 jobs:
   windows:
     runs-on: windows-latest
@@ -38,3 +43,63 @@ jobs:
         with:
           name: eScratch-WPF-net48-Windows-x64
           path: windows/artifacts/net48/*.zip
+      - name: Install Inno Setup
+        if: inputs.draft_release
+        shell: pwsh
+        run: |
+          $setup = "$env:RUNNER_TEMP/innosetup.exe"
+          Invoke-WebRequest 'https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe' -OutFile $setup
+          if ((Get-FileHash $setup).Hash -ne '8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0') { throw 'Inno Setup checksum mismatch.' }
+          if ((Get-AuthenticodeSignature $setup).Status -ne 'Valid') { throw 'Inno Setup signature is not valid.' }
+          $process = Start-Process $setup '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', "/DIR=$env:RUNNER_TEMP\inno" -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Inno Setup failed: $($process.ExitCode)" }
+      - name: Build and check the installer
+        if: inputs.draft_release
+        shell: pwsh
+        run: |
+          ./windows/build-installer.ps1 -Compiler "$env:RUNNER_TEMP/inno/ISCC.exe"
+          [xml]$project = Get-Content windows/eScratch/eScratch.csproj
+          $version = "$($project.Project.PropertyGroup.Version)".Trim()
+          $folder = 'windows/artifacts/net48/installer'
+          $name = "eScratch-$version-net48-win-x64-setup.exe"
+          $target = "$env:RUNNER_TEMP\installed"
+          $process = Start-Process (Resolve-Path "$folder/$name") '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/PREREQUISITES=skip', "/DIR=$target" -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Installer failed: $($process.ExitCode)" }
+          $installed = (Get-Item "$target/eScratch.exe").VersionInfo.FileVersion
+          if ($installed -ne "$version.0") { throw "Installed version is $installed" }
+          foreach ($file in 'eScratch.exe.config', 'Assets/eng.traineddata', 'x64') { if (!(Test-Path "$target/$file")) { throw "Missing $file" } }
+          $app = Start-Process "$target/eScratch.exe" -PassThru
+          Start-Sleep 5
+          if ($app.HasExited) { throw "Installed app exited: $($app.ExitCode)" }
+          Stop-Process -Id $app.Id
+          $hash = (Get-FileHash "$folder/$name").Hash.ToLower()
+          "$hash  $name" | Set-Content "$folder/SHA256SUMS-net48.txt"
+          Write-Output "Installed and started eScratch $installed. SHA-256 $hash"
+      - uses: actions/upload-artifact@v4
+        if: inputs.draft_release
+        with:
+          name: installer
+          path: windows/artifacts/net48/installer/
+          if-no-files-found: error
+  draft-release:
+    if: inputs.draft_release
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: installer
+          path: installer
+      - name: Save the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' windows/eScratch/eScratch.csproj)
+          tag="v$version-net48"
+          (cd installer && sha256sum -c SHA256SUMS-net48.txt)
+          if git ls-remote --exit-code --tags origin "$tag"; then echo "$tag is already published"; exit 1; fi
+          awk -v v="$version" '/^## /{on=index($0,"## " v " ")==1; next} on' CHANGELOG.md > notes.md
+          gh release create "$tag" installer/* --draft --target "$GITHUB_SHA" --title "eScratch $version — .NET Framework 4.8 for Windows" --notes-file notes.md

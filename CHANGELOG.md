@@ -2,7 +2,7 @@
 
 User-facing changes for this branch. “Unreleased” means changes after the last tagged baseline; development milestone dates are commit dates, not release dates. Installer files may have been updated separately from tags.
 
-## Unreleased
+## 3.4.0 — 2026-12-31
 
 - Redesign History with a sidebar for Recent, Pinned, Bin and Backups, showing a note count for each section. It shrinks to icons in narrow windows. "History" is now "Recent". Shorter cards and a single top row fit about twice as many notes in the default window.
 - Offer Undo for eight seconds after deleting unpinned notes, or press Ctrl+Z on the board. Quick successive deletes are undone together.
